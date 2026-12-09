@@ -567,9 +567,12 @@ def test_only_sandbox_fs_touches_the_filesystem_inside_the_package() -> None:
                 if rel in allowed:
                     continue
                 offenders.append(f"{rel}:{node.lineno} .{func.attr}()")
-            elif isinstance(func, ast.Name) and func.id == "open":
-                if rel not in allowed:
-                    offenders.append(f"{rel}:{node.lineno} open()")
+            elif (
+                isinstance(func, ast.Name)
+                and func.id == "open"
+                and rel not in allowed
+            ):
+                offenders.append(f"{rel}:{node.lineno} open()")
 
     assert checked >= 15, f"only {checked} modules scanned; the glob has rotted"
     assert not offenders, (
