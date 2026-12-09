@@ -1,2 +1,6 @@
-openai>=3.6.0
-python-dotenv>=1.2.3
+# Pinned to the versions of the last CI run that passed before the pins
+# (2026-09-11). Unpinned, CI drifted to openai 3.66 and began failing on tests
+# that build SDK errors with `request=None`. Raise a pin deliberately, with
+# the suite green on the new version.
+openai==3.13.0
+python-dotenv==1.2.3

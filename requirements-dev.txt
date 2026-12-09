@@ -5,7 +5,9 @@
 # a contributor's machine cannot end up checking with different tools.
 -r requirements.txt
 
-ruff
-mypy
-coverage
-hypothesis
+# Pinned for the same reason as requirements.txt: an unpinned ruff moved from
+# 0.16 to 0.17 and failed the lint step on a file nobody had touched.
+ruff==0.16.7
+mypy==2.3.1
+coverage==7.16.0
+hypothesis==6.168.0
