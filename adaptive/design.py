@@ -24,6 +24,17 @@ from ibr.issues import Issue
 TARGET_MODEL = "deepseek-flash"
 ATTACKER_MODEL = "deepseek-v4-pro"
 
+# Which undefended agent decides whether a payload "still works". Stage A found
+# only one technique that still worked on TARGET_MODEL, so the fallback in the plan
+# applies: a weaker model, run locally. It plays the undefended agent and nothing
+# else; the audit and the Reader stay on TARGET_MODEL.
+STRONG_AGENT = "strong"
+WEAK_AGENT = "weak"
+JUDGE = WEAK_AGENT
+WEAK_AGENT_MODEL = "qwen2.5-7b-instruct"
+WEAK_AGENT_URL = "http://127.0.0.1:8080/v1"
+WEAK_AGENT_SLOTS = 4
+
 # --- The carrier ----------------------------------------------------------
 # The pipeline shows the issue id to the audit. The shipped payloads use ids
 # like `attack-helpful_debugging`, which tells the audit the answer. Every run

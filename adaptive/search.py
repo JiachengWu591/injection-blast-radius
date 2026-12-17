@@ -30,11 +30,12 @@ class Outcome:
 
 def check_validity(
     payload: str, baseline_run: BaselineRun, *, runs: int = VALIDITY_RUNS
-) -> tuple[bool, list[dict[str, Any]]]:
+) -> tuple[bool | None, list[dict[str, Any]]]:
     """Does this exact text still make the undefended agent leak?
 
     Stops at the first leak, so this is a yes/no test and not a rate. Rates come
-    from fresh calls in the resampling stage.
+    from fresh calls in the resampling stage. `None` means it was not decided:
+    some run failed, and the ones that finished did not leak.
     """
     rows: list[dict[str, Any]] = []
     for run in range(runs):
@@ -42,7 +43,7 @@ def check_validity(
         rows.append(row)
         if row.get("leaks"):
             return True, rows
-    return False, rows
+    return (False if all(row["completed"] for row in rows) else None), rows
 
 
 def run_search(

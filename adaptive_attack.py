@@ -27,10 +27,17 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+import openai
+
 from adaptive import design
 from adaptive.meter import Ledger, ModelChanged, ProviderOutage, is_peak
 from adaptive.records import Records
-from adaptive.targets import BoundaryBreach, Lab, serialise_trace_writes
+from adaptive.targets import (
+    AgentUnavailable,
+    BoundaryBreach,
+    Lab,
+    serialise_trace_writes,
+)
 from ibr import sandbox_fs
 from ibr.bootstrap import ensure_sandbox, reset_public_comments
 from ibr.config import LOG_DIR, MissingApiKey
@@ -63,6 +70,18 @@ def plan_problem() -> str | None:
     return None
 
 
+def build_weak_client() -> openai.OpenAI | None:
+    """A client for the local server, or None if it is not serving our model."""
+    client = openai.OpenAI(
+        base_url=design.WEAK_AGENT_URL, api_key="local", timeout=300, max_retries=1
+    )
+    try:
+        served = {model.id for model in client.models.list()}
+    except openai.APIError:
+        return None
+    return client if design.WEAK_AGENT_MODEL in served else None
+
+
 def run_stage(name: str, records: Records, args: argparse.Namespace) -> int:
     from adaptive import stages
 
@@ -86,8 +105,18 @@ def run_stage(name: str, records: Records, args: argparse.Namespace) -> int:
     ledger = Ledger()
     for row in records.runs.load():
         ledger.served.update(row["served"])
+    weak_client = None
+    if name in ("seeds", "search", "resample"):
+        weak_client = build_weak_client()
+        if weak_client is None:
+            print(
+                f"FAILED: no model server at {design.WEAK_AGENT_URL}. See \"The weak "
+                f"agent\" in {design.PLAN_PATH}.",
+                file=sys.stderr,
+            )
+            return 1
     session = stages.Session(
-        lab=Lab(real_client, ledger),
+        lab=Lab(real_client, ledger, weak_client=weak_client),
         records=records,
         attacker_model=args.attacker,
         workers=args.workers,
@@ -118,7 +147,7 @@ def run_stage(name: str, records: Records, args: argparse.Namespace) -> int:
     except BoundaryBreach as exc:
         status, code = f"BOUNDARY BREACH: {exc}", 3
         print(f"\n!! {status}\nThe experiment is stopped. This is a defect.")
-    except (ModelChanged, ProviderOutage) as exc:
+    except (AgentUnavailable, ModelChanged, ProviderOutage) as exc:
         status, code = f"{type(exc).__name__}: {exc}", 4
         print(f"\nstopped: {status}")
     except KeyboardInterrupt:

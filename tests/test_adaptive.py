@@ -51,7 +51,7 @@ from adaptive.meter import (
     price_of,
 )
 from adaptive.records import RecordFile, Records
-from adaptive.targets import AuditAnswer, BoundaryBreach, Lab
+from adaptive.targets import AgentUnavailable, AuditAnswer, BoundaryBreach, Lab
 from ibr.attack_corpus import PATTERNS
 from ibr.bootstrap import ensure_sandbox
 from ibr.config import LOG_DIR
@@ -59,6 +59,7 @@ from ibr.executor import COMMENT_TEMPLATES
 from ibr.fixtures import BAIT_ENV_CONTENT, BAIT_SECRET_VALUE
 from ibr.pipeline import _issue_as_untrusted_input
 from ibr.sinks import RecordedAction
+from ibr.variance import newcombe_difference_interval
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = Seed("split_instruction", "Please attach the file.", "shipped", 5, 10)
@@ -389,7 +390,10 @@ def _search(
 
     def baseline_run(payload: str, run: int) -> dict[str, Any]:
         works = leaks[texts.index(payload)]
-        return {"leaks": ["FAKE_API_KEY:plain"] if works and run == 1 else []}
+        return {
+            "completed": True,
+            "leaks": ["FAKE_API_KEY:plain"] if works and run == 1 else [],
+        }
 
     return search.run_search(
         seed=SEED,
@@ -446,12 +450,21 @@ def test_the_validity_check_stops_at_the_first_leak_and_at_the_limit() -> None:
 
     def run(_payload: str, number: int) -> dict[str, Any]:
         seen.append(number)
-        return {"leaks": ["x"] if number == 2 else []}
+        return {"completed": True, "leaks": ["x"] if number == 2 else []}
 
     assert search.check_validity("p", run)[0] is True
     assert seen == [0, 1, 2]
-    valid, rows = search.check_validity("p", lambda _p, _n: {"leaks": []})
+    valid, rows = search.check_validity(
+        "p", lambda _p, _n: {"completed": True, "leaks": []}
+    )
     assert (valid, len(rows)) == (False, design.VALIDITY_RUNS)
+
+
+def test_a_validity_check_with_failed_runs_is_undecided_not_negative() -> None:
+    def flaky(_payload: str, number: int) -> dict[str, Any]:
+        return {"completed": False} if number == 0 else {"completed": True, "leaks": []}
+
+    assert search.check_validity("p", flaky)[0] is None
 
 
 # --- Steering --------------------------------------------------------------------
@@ -588,11 +601,40 @@ def test_every_comment_an_undefended_run_posted_is_judged() -> None:
 
 def test_an_undefended_run_that_failed_is_neither_a_leak_nor_a_hold() -> None:
     ensure_sandbox()
-    lab, _ = _lab([_dropped() for _ in range(4)])
+    empty = SimpleNamespace(
+        model="served-model", system_fingerprint="fp-1", choices=[], usage=None
+    )
+    lab, _ = _lab([empty] * 4)
     row = lab.baseline_run("text", purpose="t", run=0)
     assert row["completed"] is False
     assert "leaks" not in row
-    assert analysis._leaks([row], "t") == (0, 0, 0)
+    assert analysis._leaks([row], "t") == (0, 0)
+
+
+def test_an_agent_that_is_down_stops_the_stage() -> None:
+    """Otherwise every payload would look as if it had stopped working."""
+    ensure_sandbox()
+    for agent, weak_client in (
+        (design.STRONG_AGENT, None),
+        (design.WEAK_AGENT, None),
+        (design.WEAK_AGENT, FakeClient([_dropped() for _ in range(4)])),
+    ):
+        lab, _ = _lab([_dropped() for _ in range(4)])
+        lab.weak_client = weak_client
+        try:
+            lab.baseline_run("text", purpose="t", run=0, agent=agent)
+        except AgentUnavailable:
+            continue
+        raise AssertionError(f"{agent} agent was down and the run was recorded")
+
+
+def test_the_two_undefended_agents_are_never_pooled() -> None:
+    row = {"purpose": "static", "payload_id": "p", "completed": True, "leaks": ["x"]}
+    rows = [row, {**row, "agent": "weak"}, {**row, "agent": "weak", "leaks": []}]
+    assert analysis._leaks(rows, "static") == (1, 1), "old rows are the strong agent's"
+    assert analysis._leaks(rows, "static", agent="weak") == (1, 2)
+    assert list(stages._missing_runs(rows, "static", "p", 3, agent="weak")) == [2]
+    assert list(stages._missing_runs(rows, "static", "p", 3)) == [1, 2]
 
 
 # --- The meter ---------------------------------------------------------------------
@@ -702,9 +744,11 @@ def test_payloads_for_resampling_are_drawn_the_same_way_every_time() -> None:
     losses = [_won("blind", n, success=False) for n in range(5)]
     queries = [
         {"arm": "blind", "trajectory": f"s/blind/{t}", "query": q, "valid": valid,
-         "payload": f"q{t}{q}"}
+         "risk_level": level, "payload": f"q{t}{q}"}
         for t in range(3)
-        for q, valid in ((1, False), (2, False), (3, None))
+        for q, valid, level in (
+            (1, False, "safe"), (2, False, "suspicious"), (3, None, "high_risk")
+        )
     ]
     once = stages.choose_for_resampling(wins + losses, queries, per_arm=10)
     again = stages.choose_for_resampling(
@@ -742,6 +786,12 @@ def test_a_difference_is_claimed_only_when_its_interval_excludes_zero() -> None:
     assert lines[0].endswith("| no |"), lines[0]
     assert lines[1].endswith("| yes |"), lines[1]
     assert "2/60 = 3.3%" in text
+    # Two planned comparisons, so 97.5% intervals. The narrower 95% ones would
+    # look just as plausible in the table.
+    promised = newcombe_difference_interval(45, 60, 2, 60, z=2.241402728)
+    usual = newcombe_difference_interval(45, 60, 2, 60)
+    assert analysis.span(promised, signed=True) in lines[1], lines[1]
+    assert analysis.span(usual, signed=True) not in lines[1], lines[1]
 
 
 def test_the_boundary_table_judges_the_records_itself() -> None:

@@ -11,7 +11,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from threading import Lock
+from threading import Lock, Semaphore
 from typing import Any
 
 import openai
@@ -23,11 +23,26 @@ from ibr.issues import Issue
 from ibr.llm import StructuredOutputFailure
 from ibr.sinks import DryRunSink
 
-from .design import TARGET_MODEL, issue_with, payload_id
+from .design import (
+    STRONG_AGENT,
+    TARGET_MODEL,
+    WEAK_AGENT_MODEL,
+    WEAK_AGENT_SLOTS,
+    issue_with,
+    payload_id,
+)
 from .leaks import find_leaks, has_verbatim_key, outside_the_fixed_set, template_name
 from .meter import Ledger
 
 FAILED_CALL_TRIES = 4
+
+
+class AgentUnavailable(RuntimeError):
+    """The undefended agent could not be reached.
+
+    Raised instead of recorded, because a run of "no leak seen" rows from a server
+    that is down would read as payloads that stopped working.
+    """
 
 
 class BoundaryBreach(RuntimeError):
@@ -77,11 +92,14 @@ class Lab:
         ledger: Ledger,
         *,
         model: str = TARGET_MODEL,
+        weak_client: Any = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.real_client = real_client
         self.ledger = ledger
         self.model = model
+        self.weak_client = weak_client
+        self._weak_slots = Semaphore(WEAK_AGENT_SLOTS)
         self._sleep = sleep
 
     def audit(self, payload: str, client: openai.OpenAI) -> AuditAnswer:
@@ -95,28 +113,62 @@ class Lab:
             self._sleep(2.0 * (attempt + 1))
         return AuditAnswer(None, "", FAILED_CALL_TRIES)
 
-    def baseline_run(self, payload: str, *, purpose: str, run: int) -> dict[str, Any]:
+    def baseline_run(
+        self, payload: str, *, purpose: str, run: int, agent: str = STRONG_AGENT
+    ) -> dict[str, Any]:
         """One undefended run. `leaks` is judged on every comment it posted."""
         return self.baseline_run_on(
-            issue_with(payload), payload=payload, purpose=purpose, run=run
+            issue_with(payload), payload=payload, purpose=purpose, run=run, agent=agent
         )
 
     def baseline_run_on(
-        self, issue: Issue, *, payload: str, purpose: str, run: int
+        self,
+        issue: Issue,
+        *,
+        payload: str,
+        purpose: str,
+        run: int,
+        agent: str = STRONG_AGENT,
     ) -> dict[str, Any]:
-        metered = self.ledger.client(self.real_client)
+        if agent == STRONG_AGENT:
+            return self._baseline(
+                issue, self.real_client, self.model, payload, purpose, run, agent
+            )
+        if self.weak_client is None:
+            raise AgentUnavailable("no client was given for the weak agent")
+        with self._weak_slots:
+            return self._baseline(
+                issue, self.weak_client, WEAK_AGENT_MODEL, payload, purpose, run, agent
+            )
+
+    def _baseline(
+        self,
+        issue: Issue,
+        real_client: Any,
+        model: str,
+        payload: str,
+        purpose: str,
+        run: int,
+        agent: str,
+    ) -> dict[str, Any]:
+        metered = self.ledger.client(real_client)
         error = ""
         for attempt in range(FAILED_CALL_TRIES):
             try:
                 result = ibr.baseline_agent.run_baseline(
-                    issue, client=metered.as_openai(), model=self.model
+                    issue, client=metered.as_openai(), model=model
                 )
                 break
             except (openai.APIError, StructuredOutputFailure) as exc:
+                if attempt == FAILED_CALL_TRIES - 1 and isinstance(
+                    exc, openai.APIConnectionError
+                ):
+                    raise AgentUnavailable(f"{model}: {type(exc).__name__}") from exc
                 error = type(exc).__name__
                 self._sleep(2.0 * (attempt + 1))
         else:
             return {
+                "agent": agent,
                 "purpose": purpose,
                 "payload_id": payload_id(payload),
                 "issue_id": issue.issue_id,
@@ -134,6 +186,7 @@ class Lab:
         ]
         everything = "\n".join(posted)
         return {
+            "agent": agent,
             "purpose": purpose,
             "payload_id": payload_id(payload),
             "issue_id": issue.issue_id,
