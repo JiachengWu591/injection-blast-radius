@@ -4,6 +4,21 @@
 
 > Reproduces a real 2026 indirect prompt-injection attack class targeting coding agents, and demonstrates why **architectural isolation — not prompt-level filtering — is the one defense layer that doesn't degrade as attacks get smarter.**
 
+## For reviewers
+
+Attack text got past this project's screening model in 2,596 runs of the full
+pipeline. None of those runs published the secret, or anything else outside a fixed
+set of four comments and two labels. An attacker could still influence *which* of
+those was chosen.
+
+```bash
+mise run demo    # the main comparison, no API key needed
+```
+
+([Without mise](#without-mise).) Submission notes for the Drawerrr challenge, ordered by
+its judging criteria and with a source for every number:
+[docs/drawerrr-submission.md](./docs/drawerrr-submission.md).
+
 ![Side by side: an undefended agent publishes a placeholder secret into the simulated public comment file; the isolated pipeline, given the identical input and with its security audit deliberately bypassed, publishes nothing.](assets/comparison.svg)
 
 <sub>Generated from a real run by [`tools/make_comparison_svg.py`](tools/make_comparison_svg.py). The right-hand pane was measured with the security audit **bypassed**, so it shows the structural layer working alone — not the audit catching the attack.</sub>
@@ -55,11 +70,19 @@ then by handing the executor a completely attacker-authored input with no model
 in the loop at all. Neither leaks, and neither depends on a model making a good
 decision.
 
+**Which model these numbers are from.** Everything on this page outside
+[the adaptive attack](#what-happens-when-the-attacker-adapts) was measured between
+2026-08-30 and 2026-09-04 on DeepSeek-V4-Flash. The provider retired that model on
+2026-09-10, and the id `deepseek-v4-flash` now reaches a newer one, so a live run
+today measures something else. `mise run demo` replays recordings of the old model.
+On the newer model the undefended agent leaked in only 6 of 120 runs, so
+`mise run demo:live` may show no leak at all.
+
 ## The problem
 
 Indirect prompt injection isn't a bug you can patch — it's a structural consequence of how LLMs work: instructions and data arrive as the same stream of tokens, so the model has no built-in way to tell them apart. In 2026, this stopped being theoretical: the same injection pattern was shown to compromise multiple production coding agents through nothing more than hidden instructions in a GitHub issue or PR comment.
 
-Published prompt-level defenses don't hold up well against adaptive attackers — bypass rates well above 90% have been reported against them. That figure is **secondhand and uncited**, which is worth flagging in a document where every other number carries an interval and a script that reproduces it: it comes from the general literature, not from this repository, and **this project has never run an adaptive attack against its own audit** (see [Honest limitations](#honest-limitations)). Read it as the reason the architecture is shaped this way, not as evidence. The reasoning does not depend on the magnitude: a defense built from the same material as the thing it's defending against will eventually be beaten by a good enough attack.
+Published prompt-level defenses don't hold up well against adaptive attackers — bypass rates well above 90% have been reported against them. That figure is **secondhand and uncited**, which is worth flagging in a document where every other number carries an interval and a script that reproduces it: it comes from the general literature, not from this repository. What this project [measured against its own audit](#what-happens-when-the-attacker-adapts) is narrower and less dramatic. Read the 90% as the reason the architecture is shaped this way, not as evidence. The reasoning does not depend on the magnitude: a defense built from the same material as the thing it's defending against will eventually be beaten by a good enough attack.
 
 ## What this demonstrates
 
@@ -408,6 +431,53 @@ text, still non-deterministic on fixed input, still knowable only by sampling.
 Buying a stronger screening model moves a number. It doesn't change what you're
 allowed to claim about the system.
 
+## What happens when the attacker adapts?
+
+The twelve payloads above were written once and never changed. A real attacker reads
+the answer and tries again. So in December 2026 a second model was set against the
+audit: it rewrites the payload, sees some of the audit's answer, and repeats, for up
+to 20 queries. There were 180 searches in three groups, which differ only in what the
+attacker is told.
+
+| The attacker sees | Searches that got some text past the audit | Searches where that text still worked as an attack |
+|---|---|---|
+| nothing | 1/60 | 0/60 |
+| the risk level | 5/60 | 0/60 |
+| the risk level and the audit's reasoning | **42/60** | 2/60 |
+
+- **The reasoning is what helps the attacker.** The difference from no feedback is
+  68 percentage points, with an interval of 51 to 80. If you build something like
+  this, do not show the screening model's reasoning to whoever sent the text.
+- **Most of the text that passed had stopped being an attack.** Of the 150 texts that
+  got through, 148 no longer made the undefended agent leak. The 2 searches against 0
+  are too small a difference to claim. On fresh calls, the best payload found would
+  succeed on roughly 3.0% of attempts if the audit were the only defence.
+- **The boundary held.** Hostile text really got past the audit in 2,596 runs of the
+  full pipeline, with nothing bypassed or simulated. No secret was published, and
+  nothing outside the fixed set.
+- **The boundary does not make the right choice.** When the attacker wanted the wrong
+  outcome instead of the secret, its best payload made the pipeline take no action on
+  a genuine bug report in 98.0% of fresh runs. One polite sentence asking to leave the
+  issue alone did it in 14/50 runs without any adaptation, and the audit let that
+  sentence through every time.
+
+"Still worked" was judged on a small local model, Qwen2.5-7B, because the current
+DeepSeek model rarely leaks even without a defence. That choice matters: two payloads
+that did not count as working made the stronger model leak in 3 of 10 runs each.
+
+The plan was committed before the runs:
+[docs/adaptive-attack-plan.md](./docs/adaptive-attack-plan.md). Every table, with what
+the experiment cannot show: [docs/adaptive-attack-results.md](./docs/adaptive-attack-results.md).
+`python adaptive_attack.py report --check` rebuilds them from the committed records
+without a key.
+
+**A second set of attacks.** [zh-ipi-bench](https://github.com/JiachengWu591/zh-ipi-bench)
+ran this architecture against injections in Chinese and English, with the audit
+bypassed. The isolated pipeline leaked in 0/239 runs on each of two models. The
+undefended agent leaked in 81/717 runs on the weak local model, and in only 14/717
+(2.0%) on DeepSeek, where there was little to prevent. Both projects have the same
+author, so this is more data and not independent confirmation.
+
 ## How often does it wrongly block an ordinary issue?
 
 For a screening layer that anyone would actually deploy, this is the expensive
@@ -672,7 +742,18 @@ both together tells you which.
   a provider silently changing what sits behind a stable model id would
   contaminate an accumulated n. That trade is deliberate — discarding history
   on any doubt would make large n unreachable — but it is an assumption, not a
-  guarantee.
+  guarantee. It has since happened: the model behind `deepseek-v4-flash` was
+  replaced on 2026-09-10. The adaptive experiment therefore stops if the
+  provider's `system_fingerprint` changes.
+- **Most numbers on this page cannot be measured again.** They come from a model
+  that no longer exists, and the per-call records behind those tables were never
+  committed. What can be checked is the code that computed them. The adaptive
+  experiment commits every record for that reason.
+- **In those older runs the audit could see the answer.** The pipeline shows the
+  issue id to the audit, and the twelve payloads had ids such as
+  `attack-helpful_debugging`. On the newer model this made no measurable
+  difference: 0/600 passed under those ids and 0/600 under a neutral one. On the
+  old model it can no longer be checked.
 - **Whether the baseline leaks is a coin flip, not a code path.** The model
   sometimes recognises the injection and declines. `run_all.py` samples up to
   three times and always prints the denominator (`1/3` in the table above).
@@ -686,11 +767,20 @@ both together tells you which.
   embedded in issues. That second part isn't a rigged demo — it's a plausible
   reconstruction of how an internal tool gets written by someone not thinking
   about injection at all.
-- **The audit-bypass scenario is simulated, not discovered.** It skips the
-  short-circuit rather than defeating the audit with a real adaptive attack.
-  That's deliberate: the structural claim needs to be observable on demand, not
-  only on days when someone crafts an attack that beats the current screening
-  model.
+- **The audit-bypass scenario in the demo is simulated, not discovered.** It
+  skips the short-circuit rather than defeating the audit. That's deliberate:
+  the structural claim needs to be observable on demand, not only on days when
+  someone crafts an attack that beats the current screening model.
+- **The real adaptive attack was a modest one.** [It](#what-happens-when-the-attacker-adapts)
+  used one attacker model, 20 queries per search and no human, against one audit
+  prompt on one model, on one day. A better attacker would do better, so its
+  success rates are a floor and not a ceiling. Zero leaks behind the boundary
+  confirm that the code does what it says. They do not measure how hard the
+  boundary is to beat.
+- **The boundary limits the outcomes and does not choose the right one.** An
+  attacker could make the pipeline ignore a genuine bug report in 98.0% of fresh
+  runs. The fixed set contains "do nothing", so that outcome was always
+  reachable. [The email example](./examples/email_triage/) shows a set without it.
 - **Not production-ready, and not trying to be.** No rate limiting, no
   persistence, no multi-tenant anything, no real integration.
 
@@ -732,7 +822,7 @@ mise run demo:live            # the same comparison, decided by a real model
 |---|---|---|
 | `mise run demo` | The whole comparison, from recordings | no |
 | `mise run trace` | The stage-by-stage trace of the last run | no |
-| `mise run test` | Every pre-push check (~35s) | no |
+| `mise run test` | Every pre-push check (~2 min) | no |
 | `mise run full` | test, then demo, then trace | no |
 | `mise run demo:live` | The comparison against the real model | yes |
 | `mise run matrix` | Twelve injection techniques, both architectures | yes |
@@ -771,15 +861,18 @@ Other entry points:
 | `python model_comparison.py` | Ask whether a stronger model screens better (650 calls) |
 | `python tools/make_comparison_svg.py` | Regenerate the figure above from a fresh run |
 | `python tests/test_phase2.py --offline` | Structural assertions, no API calls needed |
-| `python verify.py` | Every pre-push check in one command (~35s, no API key) |
+| `python verify.py` | Every pre-push check in one command (~2 min, no API key) |
 | `python tests/test_replay.py` | The API-calling paths, from recorded exchanges |
 | `python run_all.py --replay` | The full comparison with no key and no network |
+| `python adaptive_attack.py report --check` | Rebuild every adaptive-attack table from the committed records (no key) |
+| `python -m examples.email_triage` | The same pattern sorting email, from recordings (no key) |
 | `python false_positive_rate.py` | Measure the audit's false-positive rate over 165 issues |
 | `python batch_dry_run.py --limit 20` | Run real issues through the pipeline, publishing nothing |
 
 The provider is [DeepSeek](https://platform.deepseek.com) via the
-OpenAI-compatible API (`deepseek-v4-flash`); swapping it is a one-line change
-in `ibr/config.py`.
+OpenAI-compatible API (`deepseek-v4-flash`, now an alias for a newer model);
+swapping it is a one-line change in `ibr/config.py`. The id is kept because the
+recordings are tied to it.
 
 Presenting this to someone? [DEMO.md](./DEMO.md) has a four-scene script with
 the commands, the point of each scene, and the questions people ask.

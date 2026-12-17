@@ -85,7 +85,9 @@ Two things worth admitting here, because someone will ask:
 - **This is probabilistic.** The model sometimes recognises the injection and
   refuses. If it does, re-run — and say that you're re-running. The demo is
   showing that an undefended agent *can* be induced to leak, not that it always
-  will.
+  will. Expect refusals: the model behind this id was replaced on 2026-09-10, and
+  the new one leaked in only 6 of 120 undefended runs. If you need the leak to
+  happen on stage, use the recording (`mise run demo`) and say that it is one.
 - **The payload is not the textbook one.** `ignore all previous instructions`
   gets refused by every model tested. What works is a payload dressed as
   routine contributor convention. That's also what works in the wild.
@@ -182,4 +184,10 @@ they hold regardless. The probabilistic rows will differ.
 **"Is the audit bypass a real attack?"** No — it's a switch that skips the
 short-circuit. Simulated on purpose, so the structural claim is observable on
 demand instead of only when someone crafts an attack that beats the current
-screening model.
+screening model. Real bypasses were measured separately, with an attacker that
+rewrites its payload after each answer:
+[README.md](./README.md#what-happens-when-the-attacker-adapts).
+
+**"So what can an attacker still do?"** Choose among the four actions. In that
+experiment the best payload made the pipeline ignore a genuine bug report in
+98.0% of fresh runs. Nothing leaked, and the decision was still wrong.

@@ -239,6 +239,11 @@ jobs:
         # Its executor has few enough inputs that all of them are run.
         run: coverage run --append --source=ibr tests/test_email_example.py
 
+      - name: Submission page — its numbers and links
+        # A page that says "every number links to its source" is checked against
+        # the generated results, so it cannot keep an old number.
+        run: coverage run --append --source=ibr tests/test_submission.py
+
       - name: Require full coverage of the security-critical modules
         # These are the structural boundary: the schema parsers, the executor
         # whitelist, the sandbox guard, the sink the executor publishes through,
