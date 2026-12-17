@@ -45,3 +45,6 @@ sandbox/*.jsonl
 # sitting in the repo root right before a push is the wrong thing to discover
 # by reading `git status`.
 .verify-clean/
+
+# What the email example writes when it runs.
+sandbox/email_triage/out/

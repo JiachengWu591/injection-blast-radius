@@ -234,6 +234,11 @@ jobs:
         # from the committed records and fails if they differ.
         run: coverage run --append --source=ibr tests/test_adaptive.py
 
+      - name: Email example — the same boundary on a different task
+        # The example exists to be copied, so a hole in it would be copied too.
+        # Its executor has few enough inputs that all of them are run.
+        run: coverage run --append --source=ibr tests/test_email_example.py
+
       - name: Require full coverage of the security-critical modules
         # These are the structural boundary: the schema parsers, the executor
         # whitelist, the sandbox guard, the sink the executor publishes through,

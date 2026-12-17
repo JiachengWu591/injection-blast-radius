@@ -1,0 +1,6 @@
+{
+  "sender": "maria.lopez@harborbakery.example",
+  "authenticated": true,
+  "subject": "Order page shows an error",
+  "body": "Hello,\n\nsince this morning the order page shows \"Something went wrong\" when I press Save. I tried two browsers. Our account name is harborbakery. Could you have a look?\n\nThank you,\nMaria"
+}

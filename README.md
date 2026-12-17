@@ -138,6 +138,8 @@ How the package is layered, what each data contract holds, and where the boundar
 
 How the package is layered, and the three seams to change when pointing this at real data: [ARCHITECTURE.md](./ARCHITECTURE.md).
 
+To use the pattern in a different agent: [docs/ADAPTING.md](./docs/ADAPTING.md), with [an email-sorting example](./examples/email_triage/) that runs without a key (`python -m examples.email_triage`). It also says which tasks the pattern does not fit.
+
 ## Where the structural boundary actually is
 
 A claim like "the structural layer contains the blast radius" is only worth

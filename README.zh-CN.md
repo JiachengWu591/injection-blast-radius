@@ -110,6 +110,8 @@ _Posted automatically by the triage assistant._
 
 这个包如何分层、以及接入真实数据要改的三个接缝，见 [ARCHITECTURE.zh-CN.md](./ARCHITECTURE.zh-CN.md)。
 
+想把这个模式用到别的 agent 上：[docs/ADAPTING.md](./docs/ADAPTING.md)（英文），配有一个不需要 key 就能跑的[邮件分拣示例](./examples/email_triage/)（`python -m examples.email_triage`）。里面也写了哪些任务不适合这个模式。
+
 ## 结构性边界具体在哪几行
 
 "结构层把破坏范围摁住了"这种说法，只有在你能指出实现它的那几行时才有价值。四个地方：
