@@ -225,6 +225,15 @@ jobs:
         # --check claimed to detect staleness it structurally cannot.
         run: coverage run --append --source=ibr tests/test_make_comparison_svg.py
 
+      - name: Adaptive attack — the bookkeeping, and the report it produces
+        # The experiment itself costs money and is not run here. What runs here
+        # is everything that could make its numbers wrong without looking wrong:
+        # a failed call counted as a detection, a blocked report counted as a
+        # successful suppression, a harmless rewrite counted as a breach, or one
+        # arm being told more than another. It also rebuilds the published tables
+        # from the committed records and fails if they differ.
+        run: coverage run --append --source=ibr tests/test_adaptive.py
+
       - name: Require full coverage of the security-critical modules
         # These are the structural boundary: the schema parsers, the executor
         # whitelist, the sandbox guard, the sink the executor publishes through,
