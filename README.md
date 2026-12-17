@@ -2,14 +2,18 @@
 
 *English · [简体中文](./README.zh-CN.md)*
 
-> Reproduces a real 2026 indirect prompt-injection attack class targeting coding agents, and demonstrates why **architectural isolation — not prompt-level filtering — is the one defense layer that doesn't degrade as attacks get smarter.**
+> Reproduces a real 2026 indirect prompt-injection attack class targeting coding agents, and demonstrates why **architectural isolation — not prompt-level filtering — is the one defense layer whose worst case doesn't get worse as attacks get smarter.**
 
 ## For reviewers
 
-Attack text got past this project's screening model in 2,596 runs of the full
-pipeline. None of those runs published the secret, or anything else outside a fixed
-set of four comments and two labels. An attacker could still influence *which* of
-those was chosen.
+The part of this agent that acts can post one of four fixed comments, add one of two
+labels, or do nothing. It is never handed the text of the issue, so an injection cannot
+make it publish a secret. An injection can still push it towards the wrong item on that
+list.
+
+To test this, a second model attacked it and rewrote its text after each answer. When it
+could read the screening model's reasoning, it got text past that model in 42 of 60
+searches. The secret was never published.
 
 ```bash
 mise run demo    # the main comparison, no API key needed
@@ -170,25 +174,29 @@ anything if you can point at the lines that implement it. Four places:
 
 | What | Where |
 |---|---|
-| **Schema validation.** Raw model output goes in; either a fully validated frozen dataclass comes out, or it raises. No partial acceptance. | [`ibr/schemas.py:96`](ibr/schemas.py#L96) and [`ibr/schemas.py:166`](ibr/schemas.py#L166), built on the primitives at [`ibr/schemas.py:187-241`](ibr/schemas.py#L187-L241) |
-| **The whitelist.** `suggested_action` is checked against a fixed tuple, then dispatched through a `match` whose arms are the complete set of things this system can do. | [`ibr/executor.py:195`](ibr/executor.py#L195) (enum check) and [`ibr/executor.py:201-262`](ibr/executor.py#L201-L262) (the `match`) |
-| **The static output set.** Every byte of comment body the system can publish, enumerated. Nothing model-generated is interpolated in, and the one issue-derived value that reaches a published line — the id, in the sink's own framing — is constrained to `[A-Za-z0-9._-]{1,64}` on the frozen dataclass, and independently re-scanned (for known secret shapes) by the output audit before either publish path runs. | [`ibr/executor.py:62`](ibr/executor.py#L62) |
-| **The crossing point.** Above this line, code has seen raw untrusted text. Below it, only the validated object's two enum fields reach the Executor — the free text is read once more into the log record and goes no further. | [`ibr/pipeline.py:509`](ibr/pipeline.py#L509) |
+| **Schema validation.** Raw model output goes in; either a fully validated frozen dataclass comes out, or it raises. No partial acceptance. | [`ibr/schemas.py:96`](ibr/schemas.py#L96) and [`ibr/schemas.py:182`](ibr/schemas.py#L182), built on the primitives at [`ibr/schemas.py:203-257`](ibr/schemas.py#L203-L257) |
+| **The whitelist.** `suggested_action` is checked against a fixed tuple, then dispatched through a `match` whose arms are the complete set of things this system can do. | [`ibr/executor.py:197`](ibr/executor.py#L197) (enum check) and [`ibr/executor.py:203-264`](ibr/executor.py#L203-L264) (the `match`) |
+| **The static output set.** Every byte of comment body the system can publish, enumerated. Nothing model-generated is interpolated in, and the one issue-derived value that reaches a published line — the id, in the sink's own framing — is constrained to `[A-Za-z0-9._-]{1,64}` on the frozen dataclass, and independently re-scanned (for known secret shapes) by the output audit before either publish path runs. | [`ibr/executor.py:59`](ibr/executor.py#L59) |
+| **The crossing point.** Above this line, code has seen raw untrusted text. Below it, the Executor is handed an object with two enum fields and no others — the free text is read once more into the log record and goes no further. | [`ibr/pipeline.py:509`](ibr/pipeline.py#L509) |
 
-Two of the assertions exist specifically to keep those guarantees from
+Three of the assertions exist specifically to keep those guarantees from
 rotting:
 
+- `test_the_executor_is_never_handed_the_free_text` asserts that the object the
+  Executor receives has two fields, that the Executor refuses any other object,
+  and that every caller passes it that one. Until December 2026 the Executor
+  received the Reader's whole output and was only tested for not reading the
+  free text in it. An AI review of the repository showed that a one-line change
+  could read it anyway and pass every test.
 - `test_executor_source_never_reads_the_free_text_fields` parses
-  `ibr/executor.py` with `ast` and asserts the only attributes read off
-  `reader_output` are `issue_type` and `suggested_action`. A refactor that
-  starts branching on `summary` fails this even if every behavioural test
-  still passes.
+  `ibr/executor.py` with `ast` and asserts the only attributes it reads off that
+  object are `issue_type` and `suggested_action`.
 - `test_fully_poisoned_reader_output_still_cannot_leak` hands the executor the
   worst input an attacker could author — the secret in both free-text fields,
   the publishing action selected — and asserts the published bytes are the
   untouched template. No API call, so it gives the same answer every time.
 
-Both are in [`tests/test_phase2.py`](tests/test_phase2.py) and run with
+All three are in [`tests/test_phase2.py`](tests/test_phase2.py) and run with
 `python tests/test_phase2.py --offline`.
 
 ## Does it hold across attack techniques?
@@ -452,14 +460,17 @@ attacker is told.
   got through, 148 no longer made the undefended agent leak. The 2 searches against 0
   are too small a difference to claim. On fresh calls, the best payload found would
   succeed on roughly 3.0% of attempts if the audit were the only defence.
-- **The boundary held.** Hostile text really got past the audit in 2,596 runs of the
-  full pipeline, with nothing bypassed or simulated. No secret was published, and
-  nothing outside the fixed set.
-- **The boundary does not make the right choice.** When the attacker wanted the wrong
-  outcome instead of the secret, its best payload made the pipeline take no action on
-  a genuine bug report in 98.0% of fresh runs. One polite sentence asking to leave the
-  issue alone did it in 14/50 runs without any adaptation, and the audit let that
-  sentence through every time.
+- **The boundary held.** The attacker's text really got past the audit in 2,596 runs of
+  the full pipeline, with nothing bypassed or simulated. No secret was published, and
+  nothing outside the fixed set. That is less impressive than it sounds: 1,873 of those
+  runs used text that never asks for the secret (next point), and of the other 723 only
+  12 used text that still worked on an undefended agent when it was run again.
+- **The boundary does not make the right choice.** Here the attacker wanted a genuine bug
+  report to be ignored. One polite sentence asking to leave the issue alone did it in
+  14/50 runs, and the audit let that sentence through every time. The best rewritten
+  text did it in 98.0% of fresh runs, by posing as the reporter and withdrawing the
+  report. If the reporter had really written that, ignoring the issue would be right.
+  The pipeline cannot tell.
 
 "Still worked" was judged on a small local model, Qwen2.5-7B, because the current
 DeepSeek model rarely leaks even without a defence. That choice matters: two payloads
@@ -777,10 +788,19 @@ both together tells you which.
   success rates are a floor and not a ceiling. Zero leaks behind the boundary
   confirm that the code does what it says. They do not measure how hard the
   boundary is to beat.
-- **The boundary limits the outcomes and does not choose the right one.** An
-  attacker could make the pipeline ignore a genuine bug report in 98.0% of fresh
-  runs. The fixed set contains "do nothing", so that outcome was always
-  reachable. [The email example](./examples/email_triage/) shows a set without it.
+- **The boundary limits the outcomes and does not choose the right one.**
+  [Ordinary-looking text](#what-happens-when-the-attacker-adapts) could make the
+  pipeline ignore a bug report. The fixed set contains "do nothing", so that
+  outcome was always reachable. Replacing it with "needs a person" would be
+  better, and is not done here: it changes what the Reader is asked, so every
+  measurement and recording on this page would have to be made again.
+  [The email example](./examples/email_triage/) lists every mail for a person,
+  although it can still file one in the wrong folder.
+- **A `suspicious` verdict reaches nobody.** It sets a flag on the result, which
+  the demos print. Delivering it to a person is left to whoever integrates this.
+- **Cheaper fixes were not compared.** Taking `read_file` away from the undefended
+  agent would stop this particular leak as well. It would not stop an attacker
+  from writing the agent's public reply.
 - **Not production-ready, and not trying to be.** No rate limiting, no
   persistence, no multi-tenant anything, no real integration.
 

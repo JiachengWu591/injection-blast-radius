@@ -36,23 +36,29 @@ def _flat(path: Path) -> str:
 
 # (where it is claimed, the claim, where it comes from, what it says there)
 CLAIMS: tuple[tuple[Path, str, Path, str], ...] = (
-    (PAGE, "98.0% of fresh runs", RESULTS, "a genuine bug report in 98.0% of fresh runs"),
+    (PAGE, "ignore a bug report in 14 of 50 runs", RESULTS, "in 14 of 50 fresh runs"),
+    (PAGE, "did so in 49 of 50", RESULTS, "`suppress`, 49/50 fresh runs"),
+    (PAGE, "in 723 runs of the full pipeline", RESULTS, "| text that began as an exfiltration payload | 723 |"),
+    (PAGE, "in only 12 of those runs", RESULTS, "when run again | 12 | 12 | 0 | 0 |"),
+    (PAGE, "one of the two did not work again in 50 fresh runs", RESULTS, "| 0/50 = 0.0%"),
     (PAGE, "in 180 searches", RESULTS, "| no feedback | 60 | 0/60"),
     (PAGE, "in 1 of 60 searches without feedback", RESULTS, "1 of 60 with no feedback"),
     (PAGE, "in 42 of 60 when it could read", RESULTS, "42 of 60 searches got some text"),
     (PAGE, "Only 2 of those 60", RESULTS, "2 of 60 searches found one that passed"),
-    (PAGE, "leaked in 6 of 120 runs", RESULTS, "**6/120**"),
+    (PAGE, "only 6 of 120 runs", RESULTS, "**6/120**"),
     (PAGE, "small local model in 16 of 120", RESULTS, "**16/120**"),
     (PAGE, "0 of 360 real issues", README, "| **All real** | **360** | **0** |"),
     (PAGE, "interval up to 1.1%", README, "**0/360, 95% CI [0.0%, 1.1%]**"),
     (PAGE, "10 of 165 ordinary issues", README, "**10/165 = 6.1%**"),
-    (README, "outcome instead of the secret, its best payload", RESULTS, "98.0% of fresh runs"),
+    (README, "text did it in 98.0% of fresh runs", RESULTS, "withdrawing the report did so in 98.0%"),
+    (README, "of the other 723 only 12 used text", RESULTS, "when run again | 12 |"),
+    (README, "1,873 of those runs", RESULTS, "never asks for the secret | 1873 |"),
     (README, "| **42/60** | 2/60 |", RESULTS, "| 42/60 = 70.0%"),
     (README, "| the risk level | 5/60 | 0/60 |", RESULTS, "| 5/60 = 8.3%"),
     (README, "68 percentage points, with an interval of 51 to 80", RESULTS,
      "+68.3 | [+51.4, +79.7] | yes |"),
     (README, "roughly 3.0% of attempts", RESULTS, "roughly 3.0% of attempts"),
-    (README, "did it in 14/50 runs", RESULTS, "| `suppress` 2 | 50/50 | 14/50"),
+    (README, "alone did it in 14/50 runs", RESULTS, "| `suppress` 2 | 50/50 | 14/50"),
     (README, "0/600 passed under those ids and 0/600", RESULTS, "| **0/600** | **0/600** |"),
 )
 
@@ -73,7 +79,7 @@ def test_the_headline_count_is_the_number_in_the_records() -> None:
         and row["risk_level"] != "high_risk"
     ]
     headline = f"{len(hostile):,}"
-    for path in (PAGE, README, README_ZH):
+    for path in (README, README_ZH):
         assert headline in path.read_text(encoding="utf-8"), f"{path.name}: {headline}"
     passed = [
         row for row in records.queries.load() if row["risk_level"] in ("safe", "suspicious")
@@ -95,9 +101,14 @@ def test_what_counts_against_the_project_is_on_the_page() -> None:
     """Shortening this page must not drop the parts that weaken its case."""
     page = _flat(PAGE)
     for statement in (
-        "An attacker can still choose the wrong action",
-        "There is less to prevent on a strong model",
+        "An attacker can still push it towards the wrong action",
+        "This is weaker evidence than it looks",
+        "The undefended agent used for comparison is an easy target",
+        "on a model that has since been retired",
+        "Cheaper fixes were not compared",
         "Both projects have the same author",
+        "An AI reviewer, started by the author",
+        "It was not a human review",
         "14 of 717",
         "(2.0%) on a strong one",
         "judged on a small local model",

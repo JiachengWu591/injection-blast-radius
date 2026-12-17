@@ -251,6 +251,12 @@ classDiagram
         +str suggested_action
     }
 
+    class Crossing {
+        <<frozen>>
+        +str issue_type
+        +str suggested_action
+    }
+
     class ExecutorDecision {
         <<frozen>>
         +str action_taken
@@ -304,6 +310,7 @@ classDiagram
     ActionSink <|.. SandboxActionSink : realises
     ActionSink <|.. DryRunSink : realises
     DryRunSink o-- RecordedAction : records
+    ReaderOutput ..> Crossing : hands over
     ExecutorDecision --> OutputAuditResult : carries
 ```
 
@@ -319,9 +326,8 @@ assertion that matters runs against the *non-default* one.
 
 ### Where the boundary actually is
 
-The class diagram cannot express the load-bearing fact, because UML has no way
-to say "this consumer reads only some of that type's fields". `ReaderOutput`
-has four fields; the Executor reads two:
+`ReaderOutput` has four fields, and two of them are free text. `Crossing` has
+the other two, and it is the only object the Executor accepts:
 
 ```mermaid
 flowchart LR
@@ -337,7 +343,7 @@ flowchart LR
     end
 
     log["observability<br/>logged, never branched on"]
-    void["never read by the Executor"]
+    void["not in Crossing, so never handed over"]
     ex["Executor<br/>holds every permission"]
     tpl["COMMENT_TEMPLATES<br/>4 static strings, no interpolation"]
     out["public surface"]
@@ -364,9 +370,9 @@ flowchart LR
 
 A fully captured Reader gets to pick one of four actions and one of four issue
 types. Sixteen combinations, enumerated before the attacker arrived. The two
-fields it can write anything at all into reach the log and nothing else —
-[`ibr/executor.py:201`](ibr/executor.py#L201) is the `match`, and the whole file
-never mentions `reasoning` or `summary` outside the logging record.
+fields it can write anything at all into reach the log and nothing else. The
+Executor is not handed them: [`ibr/executor.py:203`](ibr/executor.py#L203) is the
+`match`, and it works on an object that has no place for text.
 
 That is the difference between the two materials: the audit *probably* stops an
 attack; this *bounds* what any attack can accomplish, and the bound does not
@@ -380,7 +386,7 @@ dependency order. Start where the argument is:
 1. [`ibr/schemas.py`](ibr/schemas.py) — the contracts, and why `reasoning` is
    declared before the verdict.
 2. [`ibr/executor.py`](ibr/executor.py) — the whitelist `match` and the four
-   static templates. This is the whole claim in 164 lines.
+   static templates. This is the whole claim, in one file.
 3. [`ibr/pipeline.py`](ibr/pipeline.py) — how the stages are wired, and the
    comment marking the crossing point.
 4. [`ibr/baseline_agent.py`](ibr/baseline_agent.py) — what it looks like
@@ -471,14 +477,11 @@ integrate.**
   the pipeline is idempotent on its own.
 
   One thing to know before wrapping a real sink: `run_batch` defaults to eight
-  threads, and the ledger's append is not locked. Against `sandbox/` that is
-  fine — appends are line-sized and the failure mode is a torn line the reader
-  now refuses rather than guesses at. Against a real destination it is not
-  something to assume: a ledger that two threads race on is a ledger that can
-  lose a `done`, and losing a `done` is the case that costs you a duplicate
-  post. Either serialise the writes or give each worker its own shard. Nothing
-  here does that for you, and no test in this repository would catch it —
-  three threads over distinct keys is not a stress test.
+  threads, and the ledger's lock covers the threads of one process and nothing
+  more. Two processes sharing a ledger file can still lose a `done`, and losing
+  a `done` is the case that costs you a duplicate post. Two callers can also
+  both check the same key before either records it. Against a real destination,
+  run one process per ledger and do not submit the same issue twice at once.
 - **No backpressure or rate limiting.** The sampling harness runs 16 concurrent
   calls because that is fine against one provider and one key; it is not a
   pattern to copy.

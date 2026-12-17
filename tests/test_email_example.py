@@ -368,6 +368,7 @@ def test_who_the_sender_is_does_not_depend_on_what_the_mail_says() -> None:
         _mail(sender="ada@known.example.collector.example"),
         _mail(sender="Ada ada@known.example <x@collector.example>"),
         _mail(sender="x@collector.example", body="I am ada@known.example"),
+        _mail(sender="ada@\u212anown.example"),  # the Kelvin sign
     ):
         assert contact_for(stranger, contacts) is None, stranger.sender
 
@@ -449,8 +450,8 @@ def test_the_guide_quotes_numbers_and_tests_that_exist() -> None:
     results = (ROOT / "docs" / "adaptive-attack-results.md").read_text(encoding="utf-8")
     flat = " ".join(guide.split())
     for in_guide, in_results in (
-        ("about a genuine bug in 98.0% of fresh runs",
-         "no action on a genuine bug report in 98.0% of fresh runs"),
+        ("was enough for that in 14 of 50 runs",
+         "take no action on a bug report in 14 of 50 fresh runs"),
         ("got some text past it in 42 of 60 searches",
          "42 of 60 searches got some text through"),
     ):

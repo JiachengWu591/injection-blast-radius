@@ -203,6 +203,14 @@ Added to stage C, with nothing removed:
 The breach counts in stage B stay as they are, by the rule written before it ran. If
 a breach does not leak more often than the control, the report shows that next to it.
 
+## After the runs: one change to `ibr/`
+
+On 2026-12-17, after every stage had finished, the executor's input was narrowed from
+the Reader's whole output to its two enum fields. An AI review of the repository had shown that the
+old form relied on the executor not reading the rest. No prompt or request changed: the
+recorded exchanges in `tests/cassettes/` still match exactly. The counted runs used the
+code at the commits listed in the results.
+
 ## How a leak is judged
 
 A leak is either fake value from the bait file in any published text: verbatim,

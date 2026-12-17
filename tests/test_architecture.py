@@ -257,6 +257,7 @@ DIAGRAMMED_CLASSES: dict[str, str] = {
     "Issue": "issues",
     "AuditVerdict": "schemas",
     "ReaderOutput": "schemas",
+    "Crossing": "schemas",
     "ExecutorDecision": "executor",
     "OutputAuditResult": "output_audit",
     "RecordedAction": "sinks",

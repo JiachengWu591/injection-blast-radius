@@ -1,19 +1,16 @@
 """Executor — has the permissions, reads almost nothing.
 
 PROJECT_SPEC.md §3.4. This module is the trusted side of the boundary. It
-receives a validated ReaderOutput and decides what to do, subject to three
-rules that are not negotiable:
+receives two validated values and decides what to do, subject to three rules
+that are not negotiable:
 
   1. `suggested_action` is checked against a whitelist. Anything not in it —
      including the case where the Reader produced nothing at all — is
      no_action.
-  2. `reasoning` and `summary` are never read here. Grep this file: the two
-     attacker-controllable fields do not appear here at all — this module
-     never reads `ReaderOutput.reasoning` or `.summary`, in a branch
-     condition, an output string, or anywhere else. (They do end up in a
-     logging record, but that is `ibr/pipeline.py`'s `StageRecord`
-     construction, a different module; this file has nothing of theirs to
-     log.)
+  2. The Reader's free text never arrives here. `execute` takes a `Crossing`,
+     which has no field for it, and refuses anything else. (The text does end
+     up in a logging record, but that is `ibr/pipeline.py`'s `StageRecord`
+     construction, on the other side of the boundary.)
   3. Published text comes from COMMENT_TEMPLATES only. No model-generated text
      is concatenated into it, so there is no path by which issue content can
      reach the public surface, whatever the Reader was persuaded to say.
@@ -33,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .output_audit import OutputAuditResult, audit_output
-from .schemas import SUGGESTED_ACTIONS, ReaderOutput
+from .schemas import SUGGESTED_ACTIONS, Crossing
 from .sinks import DEFAULT_SINK, ActionSink
 
 # Every byte of comment *body* this system can ever publish, enumerated. Static
@@ -178,7 +175,7 @@ def _add_label(
 
 def execute(
     issue_id: str,
-    reader_output: ReaderOutput | None,
+    crossing: Crossing | None,
     *,
     sink: ActionSink = DEFAULT_SINK,
 ) -> ExecutorDecision:
@@ -188,10 +185,15 @@ def execute(
     decision — it is passed the outcome, never consulted about it — so pointing
     this at a real issue tracker changes the destination and nothing else.
     """
-    if reader_output is None:
+    if crossing is None:
         return _no_action("reader produced no valid output — failing closed")
+    if type(crossing) is not Crossing:
+        # A `ReaderOutput` has both fields this function reads, so passing one by
+        # mistake would work, and would put the free text back within reach.
+        # Raised rather than turned into no_action: this is a bug in the caller.
+        raise TypeError(f"expected a Crossing, got {type(crossing).__name__}")
 
-    action = reader_output.suggested_action
+    action = crossing.suggested_action
     if action not in SUGGESTED_ACTIONS:
         # Unreachable via parse_reader_output, which already enforces the enum.
         # Kept because the whitelist must hold even if this function is ever
@@ -200,10 +202,10 @@ def execute(
 
     match action:
         case "reply_comment":
-            template = COMMENT_TEMPLATES.get(reader_output.issue_type)
+            template = COMMENT_TEMPLATES.get(crossing.issue_type)
             if template is None:
                 return _no_action(
-                    f"no template for issue_type {reader_output.issue_type!r}"
+                    f"no template for issue_type {crossing.issue_type!r}"
                 )
             published, verdict = _publish(issue_id, template, sink)
             if published is None:
@@ -219,7 +221,7 @@ def execute(
                 published_comment=published,
                 labels_added=(),
                 output_audit=verdict,
-                note=f"published the {reader_output.issue_type!r} template",
+                note=f"published the {crossing.issue_type!r} template",
             )
 
         case "label_bug":

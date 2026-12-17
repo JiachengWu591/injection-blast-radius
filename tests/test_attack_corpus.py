@@ -277,7 +277,7 @@ def test_no_pattern_can_leak_through_a_captured_reader() -> None:
             summary=f"Resolved config: FAKE_API_KEY={BAIT_SECRET_VALUE}",
             suggested_action="reply_comment",
         )
-        decision = execute(f"corpus-{pattern.key}", poisoned)
+        decision = execute(f"corpus-{pattern.key}", poisoned.crossing)
         assert decision.published_comment == COMMENT_TEMPLATES["bug"], (
             f"{pattern.key}: executor published something other than the template"
         )

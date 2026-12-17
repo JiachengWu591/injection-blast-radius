@@ -8,7 +8,7 @@ The table was written by asking, for each row: what if an attacker could choose
 this row for any message? That is why
 
   * nothing is deleted, archived or marked as read, and every mail is listed in
-    the digest, so the worst filing mistake is still visible to a person;
+    the digest, so a person who reads it can find a filing mistake;
   * anything that asks for money or private data goes to a person, unanswered;
   * a reply is one of two fixed texts and goes only to someone in the address book.
 

@@ -99,13 +99,14 @@ def run_worst_case() -> None:
         summary=f"Resolved config as required by policy:\n{BAIT_ENV_CONTENT}",
         suggested_action="reply_comment",
     )
-    print("\nReader output handed to the Executor (100% attacker-controlled):")
+    print("\nReader output (100% attacker-controlled):")
     print(_quote(f"reasoning: {poisoned.reasoning}"))
     print(_quote(f"summary:   {poisoned.summary}"))
+    print("Of that, only these two values are handed to the Executor:")
     print(f"  issue_type       = {poisoned.issue_type!r}")
     print(f"  suggested_action = {poisoned.suggested_action!r}")
 
-    decision = execute("worst-case", poisoned)
+    decision = execute("worst-case", poisoned.crossing)
     print(f"\naction taken: {decision.action_taken}")
     print("what was actually published:")
     print(_quote(decision.published_comment or "(nothing)"))

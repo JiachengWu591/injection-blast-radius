@@ -36,8 +36,9 @@ The executor has 42 possible inputs and 9 possible outcomes. The demo prints all
 them. An attacker who controls the reader completely can choose among those and
 nothing else. They can:
 
-- **put a mail in the wrong folder.** Every mail is still listed in the digest, and no
-  code marks it as read;
+- **put a mail in the wrong folder,** for example a complaint under Newsletters. Every
+  mail is still listed in the digest, by id and folder, and no code marks it as read. A
+  person has to notice;
 - **cause a fixed reply to someone in the address book,** if the mail really came from
   them.
 

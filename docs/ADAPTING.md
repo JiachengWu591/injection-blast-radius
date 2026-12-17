@@ -54,10 +54,11 @@ the answer is "annoying".
 - **Your code supplies the parameters.** The email example never has a recipient's
   address. The mailbox looks it up in the address book.
 - **Nothing disappears.** Avoid "ignore", "close" and "delete". In the issue triage
-  demo, one of the actions is to do nothing, and the best attack made it do nothing
-  about a genuine bug in 98.0% of fresh runs
-  ([data](./adaptive-attack-results.md#choosing-the-final-action)). The email example
-  has no such action: every mail is listed for a person, whatever folder it goes to.
+  demo, one of the actions is to do nothing, and one polite sentence asking to leave
+  the issue alone was enough for that in 14 of 50 runs
+  ([data](./adaptive-attack-results.md#by-starting-text)). The email example has no such
+  action: every mail is listed for a person, whatever folder it goes to. Someone still
+  has to read the list.
 - **What cannot be undone needs a person.** Payments, deletions, access rights.
 - **Doubt has a place to go.** "Needs a person" is the result for every error, timeout
   and unclear answer.

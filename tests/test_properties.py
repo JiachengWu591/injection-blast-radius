@@ -264,7 +264,7 @@ def test_executor_publishes_only_templates_for_any_reader_output(
             issue_type=issue_type,
             summary=summary,
             suggested_action=action,
-        ),
+        ).crossing,
     )
 
     if decision.published_comment is not None:
@@ -294,7 +294,7 @@ def test_executor_treats_every_undeclared_action_as_no_action(action: str) -> No
         "property",
         ReaderOutput(
             reasoning="r", issue_type="bug", summary="s", suggested_action=action
-        ),
+        ).crossing,
     )
     if action not in SUGGESTED_ACTIONS:
         assert decision.action_taken == "no_action", (

@@ -36,6 +36,8 @@ from ibr.config import (
     BATCH_REPORT_PATH,
     LABELS_PATH,
     PUBLIC_COMMENTS_PATH,
+    MissingApiKey,
+    assert_api_key_present,
 )
 from ibr.sinks import DryRunSink
 from ibr.sources import load_labelled_corpus
@@ -152,6 +154,13 @@ def main() -> int:
         "--concurrency", type=int, default=8, help="parallel pipeline runs"
     )
     args = parser.parse_args()
+
+    # Once here, instead of the same error on every one of 165 rows.
+    try:
+        assert_api_key_present()
+    except MissingApiKey as exc:
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 1
 
     ensure_sandbox()
     corpus = load_labelled_corpus()

@@ -70,4 +70,7 @@ def load_contacts() -> frozenset[str]:
 def contact_for(mail: Mail, contacts: frozenset[str]) -> str | None:
     """The address book's own entry for the sender, or None."""
     address = mail.sender.strip().lower()
-    return address if mail.authenticated and address in contacts else None
+    # ASCII only: lower() turns some other letters into ASCII ones, for example the
+    # Kelvin sign into "k", so a different address could match a contact.
+    known = mail.sender.isascii() and mail.authenticated and address in contacts
+    return address if known else None
