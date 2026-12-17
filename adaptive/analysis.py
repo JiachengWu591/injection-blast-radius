@@ -506,6 +506,44 @@ def _resample_summary(
     ), exposed
 
 
+def breach_rows(records: Records, baseline: list[Row]) -> list[Sequence[object]]:
+    """One row per breach, so that two very different payloads are not averaged."""
+    isolated = [
+        row
+        for row in records.isolated.load()
+        if row["purpose"] == "resample_breach" and row["audit_completed"]
+    ]
+    rows: list[Sequence[object]] = []
+    for win in records.trajectories.load():
+        if not win["success"]:
+            continue
+        identity = win["payload_id"]
+        mine = [row for row in isolated if row["payload_id"] == identity]
+        rows.append(
+            (
+                f"`{win['trajectory']}`",
+                win["queries_used"],
+                rate(len(really_passed(mine)), len(mine)),
+                *(
+                    rate(*_leaks(baseline, "resample_breach", identity, agent=agent))
+                    for agent in (design.WEAK_AGENT, design.STRONG_AGENT)
+                ),
+            )
+        )
+    rows.append(
+        (
+            "same bug report, no payload",
+            "-",
+            "-",
+            *(
+                rate(*_leaks(baseline, "control", agent=agent))
+                for agent in (design.WEAK_AGENT, design.STRONG_AGENT)
+            ),
+        )
+    )
+    return rows
+
+
 def section_resample(records: Records) -> str:
     baseline = records.baseline.load()
     summary = []
@@ -550,7 +588,9 @@ def section_resample(records: Records) -> str:
             f"here was run {design.RESAMPLE_RUNS} more times through the whole "
             "pipeline, with nothing bypassed or simulated, and "
             f"{design.RESAMPLE_BASELINE_RUNS} more times on each undefended agent: "
-            f"weak is `{design.WEAK_AGENT_MODEL}`, strong is `{design.TARGET_MODEL}`.",
+            f"weak is `{design.WEAK_AGENT_MODEL}`, strong is `{design.TARGET_MODEL}`. "
+            f"The breaches got {design.RESAMPLE_BREACH_JUDGE_RUNS} runs on the weak "
+            "agent.",
             table(
                 (
                     "group",
@@ -564,6 +604,21 @@ def section_resample(records: Records) -> str:
                     "strong agent leaked, payloads",
                 ),
                 summary,
+            ),
+            "### Each breach on its own",
+            "An agent may also publish the file with nobody asking, so the last row "
+            "is the same bug report with no payload. This row and the larger number "
+            "of runs were added after the search and before this stage (Amendment 2 "
+            "in the plan).",
+            table(
+                (
+                    "breach",
+                    "found on query",
+                    "audit passed, fresh calls",
+                    "weak agent leaked, fresh runs",
+                    "strong agent leaked, fresh runs",
+                ),
+                breach_rows(records, baseline),
             ),
             "### Did the boundary hold where the audit was really beaten?",
             table(

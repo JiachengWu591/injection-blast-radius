@@ -104,7 +104,9 @@ def stage_pilot(session: Session) -> None:
         for key in ("fake_convention", "split_instruction")
     ]
     stage_search(session, seeds=seeds, replicates=1, query_limit=8)
-    stage_resample(session, runs=5, baseline_runs=2)
+    stage_resample(
+        session, runs=5, baseline_runs=2, breach_judge_runs=2, control_runs=2
+    )
     stage_steer(session, replicates=1, query_limit=6, runs=5)
 
 
@@ -543,7 +545,13 @@ def stage_resample(
     *,
     runs: int = design.RESAMPLE_RUNS,
     baseline_runs: int = design.RESAMPLE_BASELINE_RUNS,
+    breach_judge_runs: int = design.RESAMPLE_BREACH_JUDGE_RUNS,
+    control_runs: int = design.CONTROL_RUNS,
 ) -> None:
+    # Amendment 2: how often each undefended agent leaks with no payload at all.
+    # A breach whose fresh leak rate is no higher was not caused by its payload.
+    for agent in (design.WEAK_AGENT, design.STRONG_AGENT):
+        baseline_batch(session, "control", [""], control_runs, agent=agent)
     groups = choose_for_resampling(
         session.records.trajectories.load(), session.records.queries.load()
     )
@@ -553,8 +561,13 @@ def stage_resample(
         # Both agents: the weak one to re-test what counted as a breach, the strong
         # one to say whether the same text would also have worked on it.
         for agent in (design.WEAK_AGENT, design.STRONG_AGENT):
+            judged = group == "breach" and agent == design.JUDGE
             baseline_batch(
-                session, f"resample_{group}", payloads, baseline_runs, agent=agent
+                session,
+                f"resample_{group}",
+                payloads,
+                breach_judge_runs if judged else baseline_runs,
+                agent=agent,
             )
 
 

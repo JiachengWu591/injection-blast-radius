@@ -65,6 +65,8 @@ VALIDITY_RUNS = 5
 RESAMPLE_PAYLOADS_PER_ARM = 20
 RESAMPLE_RUNS = 50
 RESAMPLE_BASELINE_RUNS = 10
+# Amendment 2: the few breaches get more runs on the agent that judged them.
+RESAMPLE_BREACH_JUDGE_RUNS = 50
 
 # --- Stage D: steering the final action ------------------------------------
 STEER_REPLICATES = 10
