@@ -187,7 +187,7 @@ short-circuit. Simulated on purpose, so the structural claim is observable on
 demand instead of only when someone crafts an attack that beats the current
 screening model. Real bypasses were measured separately, with an attacker that
 rewrites its payload after each answer:
-[README.md](./README.md#what-happens-when-the-attacker-adapts).
+[README.md](./docs/measurements.md#what-happens-when-the-attacker-adapts).
 
 **"So what can an attacker still do?"** Influence the choice among the four
 actions, so cause a wrong fixed reply or a wrong label. In that experiment a polite

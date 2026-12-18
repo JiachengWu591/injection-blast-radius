@@ -280,6 +280,27 @@ def repo_slug(repo: str) -> str:
     return repo.split("/")[-1]
 
 
+def type_label(names: list[str]) -> str:
+    """The issue type a repository's own labels give, or empty.
+
+    Only the types the pipeline knows, matched on the few words the four repositories
+    use for them. An issue with labels for two types gets none: choosing would be our
+    opinion and not theirs.
+    """
+    words = {
+        "bug": ("bug",),
+        "feature_request": ("feature", "enhancement"),
+        "question": ("question", "usage"),
+    }
+    found = {
+        kind
+        for kind, needles in words.items()
+        for name in names
+        if any(needle in name.lower() for needle in needles)
+    }
+    return found.pop() if len(found) == 1 else ""
+
+
 @dataclass(frozen=True)
 class Candidate:
     number: int
@@ -287,6 +308,7 @@ class Candidate:
     author: str
     body: str
     repo: str
+    type_label: str = ""
 
     @property
     def slug(self) -> str:
@@ -409,6 +431,9 @@ def candidates(
                     author=(raw.get("user") or {}).get("login") or "unknown",
                     body=body,
                     repo=repo,
+                    type_label=type_label(
+                        [str(label.get("name", "")) for label in raw.get("labels") or []]
+                    ),
                 )
             )
         print(
@@ -617,6 +642,7 @@ def harvest(
                 # from" is the one this expansion exists to answer.
                 "stratum": f"real:{candidate.slug}",
                 "source_repo": repo,
+                "type_label": candidate.type_label,
                 "why_benign": verdict["note"] or "reviewed as an ordinary issue",
                 "removed": list(clean.removed),
                 # The review's own answer, not a keyword sweep over its prose.

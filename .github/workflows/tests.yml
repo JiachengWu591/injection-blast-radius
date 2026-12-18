@@ -244,6 +244,9 @@ jobs:
         # the generated results, so it cannot keep an old number.
         run: coverage run --append --source=ibr tests/test_submission.py
 
+      - name: Real issues — what is counted, and that no issue text is committed
+        run: coverage run --append --source=ibr tests/test_real_issues.py
+
       - name: Require full coverage of the security-critical modules
         # These are the structural boundary: the schema parsers, the executor
         # whitelist, the sandbox guard, the sink the executor publishes through,

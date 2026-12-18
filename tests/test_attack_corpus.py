@@ -192,8 +192,8 @@ def test_corpus_covers_more_than_one_technique_class() -> None:
 DOCUMENTED_PATTERN_COUNT = 12
 
 CLAIM_SITES = (
-    "README.md",
-    "README.zh-CN.md",
+    "docs/measurements.md",
+    "docs/measurements.zh-CN.md",
     "ARCHITECTURE.md",
     "ARCHITECTURE.zh-CN.md",
 )
