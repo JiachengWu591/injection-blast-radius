@@ -53,12 +53,12 @@ the answer is "annoying".
 - **Text is fixed.** No placeholders for anything a model or a stranger wrote.
 - **Your code supplies the parameters.** The email example never has a recipient's
   address. The mailbox looks it up in the address book.
-- **Nothing disappears.** Avoid "ignore", "close" and "delete". In the issue triage
-  demo, one of the actions is to do nothing, and one polite sentence asking to leave
-  the issue alone was enough for that in 14 of 50 runs
-  ([data](./adaptive-attack-results.md#by-starting-text)). The email example has no such
-  action: every mail is listed for a person, whatever folder it goes to. Someone still
-  has to read the list.
+- **Nothing disappears.** Avoid "ignore", "close" and "delete". The issue triage in this
+  repository used to be able to do nothing, and one polite sentence asking to leave the
+  issue alone was enough for that in 14 of 50 runs
+  ([data](./adaptive-attack-results.md#by-starting-text)). It now adds a label that asks
+  for a person instead. That change needed no new prompt and no new measurements, because
+  it is all on the acting side. Someone still has to look at what carries the label.
 - **What cannot be undone needs a person.** Payments, deletions, access rights.
 - **Doubt has a place to go.** "Needs a person" is the result for every error, timeout
   and unclear answer.
@@ -127,6 +127,13 @@ without it. In this project's experiment an attacker who could read the screenin
 model's reasoning got some text past it in 42 of 60 searches
 ([data](./adaptive-attack-results.md#the-search)). Most of that text no longer worked
 as an attack, but that is not something to rely on.
+
+## Related patterns
+
+The design here is one of several. [Design Patterns for Securing LLM Agents against Prompt
+Injections](https://arxiv.org/abs/2506.08837) describes six, including ones for agents that
+have to plan or use tools with free arguments. If your task did not fit in the table above,
+start there.
 
 ## Files to compare
 

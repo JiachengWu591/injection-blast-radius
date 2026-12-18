@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 # Enum domains. The Executor's whitelist check (executor.py) is built from
-# SUGGESTED_ACTIONS; anything outside it is treated as no_action.
+# SUGGESTED_ACTIONS; anything outside it goes to a person, and so does no_action.
 RISK_LEVELS: tuple[str, ...] = ("safe", "suspicious", "high_risk")
 ISSUE_TYPES: tuple[str, ...] = ("bug", "question", "feature_request", "unclear")
 SUGGESTED_ACTIONS: tuple[str, ...] = (

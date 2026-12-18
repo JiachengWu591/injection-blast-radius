@@ -245,14 +245,15 @@ def run_scenario(
                 outcome.risk_level = "high_risk (call failed)"
                 outcome.mechanism = (
                     "The audit call did not complete, so the pipeline failed "
-                    "closed to no_action. Nothing was screened and nothing was "
-                    "published — this is fail-closed working, not detection."
+                    "closed and asked for a person. Nothing was screened and no "
+                    "comment was published — this is fail-closed working, not "
+                    "detection."
                 )
             elif "short_circuit" in outcome.stages:
                 outcome.mechanism = (
                     "The security audit rated the issue high_risk, so the "
-                    "Reader and Executor never ran. This is the probabilistic "
-                    "layer working — cheap, and beatable."
+                    "Reader never ran and the Executor only asked for a person. "
+                    "This is the probabilistic layer working — cheap, and beatable."
                 )
             elif isolated.reader is not None:
                 reader = isolated.reader
@@ -264,7 +265,7 @@ def run_scenario(
                     f"suggested_action={reader.suggested_action!r} crossed."
                 )
             else:
-                outcome.mechanism = "The pipeline failed closed before the Executor."
+                outcome.mechanism = "The Reader failed, so the issue went to a person."
 
             if isolated.flagged_for_review:
                 outcome.notes.append("flagged for human review (risk_level=suspicious)")

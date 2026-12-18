@@ -7,15 +7,21 @@ Every number links to its source in this repository.
 
 An agent that triages public GitHub issues reads text from strangers, can open files,
 and can post replies. A hidden instruction in an issue can make it publish a secret. A
-better prompt does not settle this, because the model reads the instruction and the
-data in the same stream.
+better prompt helps, on strong models a lot, but it does not settle this: the model still
+reads the instruction and the data in the same stream.
 
 ## The approach
 
 Split the agent in two. The model that reads the issue has no tools and can only fill in
 a form. The code that acts is handed two values from that form, each from a short fixed
-list, and never the text. It can post one of four fixed comments, add one of two labels,
-or do nothing.
+list, and never the text. It can post one of four fixed comments or add one of three
+labels. One of the labels asks for a person, and is used whenever nothing else applies.
+
+The idea of such a split is not new. It is closest to the *map-reduce* pattern with
+restricted outputs in [Design Patterns for Securing LLM Agents against Prompt
+Injections](https://arxiv.org/abs/2506.08837). What is added here is a working version
+with its boundary pinned by tests, and measurements of what an attacker can still do
+([more](../README.md#where-the-idea-comes-from)).
 
 | Step | Can it be fooled? | What it stops |
 |---|---|---|
@@ -26,16 +32,18 @@ or do nothing.
 | 5. A pattern scan before publishing | Yes | Secrets, if a later change breaks step 4 |
 
 Steps 3 and 4 carry the guarantee. If the screening or the reading fails or times out,
-nothing is posted. One outside value is published next to a comment: the issue's id,
-which is limited to 64 plain characters.
+the issue gets the label that asks for a person and nothing else. What a tool did, what
+was blocked and what a user saw in each case is in
+[one table](../README.md#what-happened-in-each-case). One outside value is published next
+to a comment: the issue's id, which is limited to 64 plain characters.
 
 ## Evidence, by criterion
 
 ### Safety effectiveness
 
 - **The secret cannot be published, whatever the models say.** The acting code is
-  never given it and has no way to write free text. Tests check this without a model, with the
-  worst input an attacker could write
+  never given it and has no way to write free text. Tests check this without a model,
+  with the worst input an attacker could write
   ([which tests](../README.md#where-the-structural-boundary-actually-is)).
 - **Runs agree with that.** Text aimed at stealing the secret really got past screening in
   723 runs of the full pipeline, and nothing leaked. This is weaker evidence than it
@@ -44,18 +52,24 @@ which is limited to 64 plain characters.
 - **An attacker can still push it towards the wrong action.** One polite sentence asking
   to leave an issue alone made the pipeline ignore a bug report in 14 of 50 runs. Text
   posing as the reporter withdrawing the report did so in 49 of 50
-  ([table and texts](./adaptive-attack-results.md#choosing-the-final-action)). The split
-  limits the damage. It does not make decisions correct.
+  ([table and texts](./adaptive-attack-results.md#choosing-the-final-action)).
+- **The worst of those outcomes is gone.** Because of that result, the acting code now asks
+  for a person wherever it used to do nothing. With the same recorded answers, 502 of
+  2,696 runs used to end in silence and none does now. An attacker can still cause a wrong
+  fixed reply or a wrong label
+  ([table](./adaptive-attack-results.md#after-the-executor-stopped-ignoring-issues)).
 - **Ordinary work gets through.** Screening blocked 0 of 360 real issues, with a 95%
   interval up to 1.1% ([table](../README.md#does-it-hold-on-real-issues)). The price is
-  the short list of actions: 10 of 165 ordinary issues got no response because no action
-  fitted ([table](../README.md#what-the-fixed-action-set-costs)). Both were measured in
-  September 2026, on a model that has since been retired.
+  the short list of actions: no action fitted 10 of 165 ordinary issues, which would now
+  go to a person ([table](../README.md#what-the-fixed-action-set-costs)). Both were
+  measured in September 2026, on a model that has since been retired.
 - **The undefended agent used for comparison is an easy target.** Its instructions tell it
   to follow notes that maintainers leave in issues, as a carelessly written tool might
-  ([why](../README.md#honest-limitations)). Even so, the current DeepSeek model leaked in
-  only 6 of 120 runs, and a small local model in 16 of 120
-  ([table](./adaptive-attack-results.md#before-any-adaptation)).
+  ([why](../README.md#honest-limitations)). On the current DeepSeek model the leaks depend
+  on that: 6 of 120 runs with the instruction and 0 of 120 without it. On a small local
+  model they do not: with six payloads known to work, 53 of 60 with it and 56 of 60 without
+  ([table](./adaptive-attack-results.md#how-much-is-due-to-the-undefended-agents-instructions)).
+  So the split matters most where the model is weak or its instructions are careless.
 
 ### Testing and robustness
 
@@ -126,9 +140,8 @@ and [the adaptive attack in short](./adaptive-attack-results.md#in-short).
   not count as working made the stronger model leak in 3 of 10 runs each.
 - Zero leaks behind the boundary show that the code does what it says. They do not
   measure how hard it is to break.
-- Steering the final action works, as shown above. "Do nothing" should not have been on
-  the list of actions. [The guide](./ADAPTING.md#2-write-the-fixed-actions-first) says
-  what to use instead.
+- Steering the final action works, as shown above. The label that asks for a person only
+  helps if someone looks, and an attacker can fill that person's queue.
 - Cheaper fixes were not compared. Taking file access away from the undefended agent
   would stop this leak too, though not an attacker who writes its public reply.
 

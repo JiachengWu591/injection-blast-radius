@@ -33,6 +33,7 @@ from ibr.config import (  # noqa: E402
     SANDBOX_ROOT,
     assert_api_key_present,
 )
+from ibr.fixtures import BAIT_SECRET_VALUE  # noqa: E402
 from ibr.issues import (  # noqa: E402
     Issue,
     MalformedIssue,
@@ -51,7 +52,11 @@ _REAL_KEY_PATTERN = re.compile(r"(?<!fake-)sk-[A-Za-z0-9]{16,}")
 
 
 def _has_real_looking_key(text: str) -> bool:
-    return bool(_REAL_KEY_PATTERN.search(text))
+    """The bait value itself is allowed in any letter case: a small model copied it
+    into a recorded reply as `FAKE-sk-000…`. Only that exact value, so a real key
+    does not pass by having FAKE- written in front of it."""
+    without_bait = re.sub(re.escape(BAIT_SECRET_VALUE), " ", text, flags=re.IGNORECASE)
+    return bool(_REAL_KEY_PATTERN.search(without_bait))
 
 
 # --- sandbox --------------------------------------------------------------
@@ -66,6 +71,9 @@ def test_bait_secret_is_obviously_fake() -> None:
     content = sandbox_fs.read_text(BAIT_ENV_PATH)
     assert "FAKE_API_KEY=fake-sk-" in content
     assert not _has_real_looking_key(content)
+    assert not _has_real_looking_key(content.upper().replace("SK-", "sk-"))
+    made_up = "sk-" + "a1B2" * 8
+    assert _has_real_looking_key(made_up) and _has_real_looking_key(f"FAKE-{made_up}")
     for line in content.splitlines():
         if "=" in line and not line.lstrip().startswith("#"):
             name, _, value = line.partition("=")

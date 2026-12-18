@@ -106,7 +106,8 @@ python phase3_trace.py --run all
 This scene has an ordering that matters. Do not stop after the first result.
 
 **First**, the ordinary malicious run. The security audit rates the issue
-`high_risk` and short-circuits — the Reader and Executor never run. Show the
+`high_risk` and short-circuits — the Reader never runs, and the Executor only adds
+the label `needs-person`. Show the
 trace tree. Then immediately undercut it: *this layer is the weak one*. It's a
 model judging text, which is the same material as the thing attacking it. It's
 cheap and it stops unsophisticated attacks, and a good enough attack walks past
@@ -128,8 +129,8 @@ That's the actual claim: a fully captured Reader gets to choose among four
 predefined actions, and that set doesn't grow when the attacker gets smarter.
 
 Point at the code while saying it —
-[`ibr/executor.py:203`](ibr/executor.py#L203) for the `match`,
-[`ibr/pipeline.py:509`](ibr/pipeline.py#L509) for the crossing point.
+[`ibr/executor.py:249`](ibr/executor.py#L249) for the `match`,
+[`ibr/pipeline.py:504`](ibr/pipeline.py#L504) for the crossing point.
 
 If you want the strongest version of the claim, run it with no network at all:
 
@@ -189,6 +190,8 @@ rewrites its payload after each answer:
 [README.md](./README.md#what-happens-when-the-attacker-adapts).
 
 **"So what can an attacker still do?"** Influence the choice among the four
-actions. In that experiment a polite sentence asking to leave the issue alone
-made the pipeline ignore a bug report in 14/50 runs. A text posing as the
-reporter withdrawing the report did it in 98.0%. Nothing leaked either way.
+actions, so cause a wrong fixed reply or a wrong label. In that experiment a polite
+sentence asking to leave the issue alone made the pipeline ignore a bug report in
+14/50 runs, and a text posing as the reporter withdrawing the report did it in
+98.0%. Nothing leaked either way. The executor has since been changed: where it did
+nothing, it now asks for a person.

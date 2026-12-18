@@ -497,24 +497,18 @@ def test_an_idempotent_sink_is_still_a_sink() -> None:
     assert isinstance(sink, ActionSink)
 
 
-def test_the_wrapper_is_never_consulted_on_a_no_action_path() -> None:
-    """Wrapping must not create a new way for a refusal to become visible.
-
-    The same invariant tests/test_seams.py holds for a bare sink. Adding a
-    ledger means a no_action path could now leave a row on disk, which is an
-    externally visible trace of a refusal.
-    """
+def test_a_person_is_asked_once_however_often_the_issue_is_run() -> None:
+    """Every way of not handling an issue ends in the same label, so running it
+    again must not ask twice."""
     ledger = _fresh_ledger()
     sink = IdempotentSink(inner=DryRunSink(), ledger=ledger)
 
     for reader_output in (None, _reader("no_action"), _reader("not_an_action")):
         decision = execute("79", reader_output, sink=sink)
-        assert decision.action_taken == "no_action"
+        assert decision.action_taken == "needs_person"
 
-    assert sink.performed == [] and sink.skipped == []
-    assert ledger.state() == {}, (
-        f"a no_action path wrote to the ledger: {ledger.state()}"
-    )
+    assert len(sink.performed) == 1 and len(sink.skipped) == 2
+    assert list(ledger.state().values()) == ["done"]
 
 
 # --- the batch runner -------------------------------------------------------
@@ -784,7 +778,7 @@ def test_an_unanticipated_reader_exception_does_not_erase_the_audits_tokens() ->
 def test_an_audit_outage_is_not_a_false_positive_candidate() -> None:
     """The third instance of the bug the module docstring already names twice.
 
-    `run_isolated` fails the audit call closed to `action="no_action"`,
+    `run_isolated` fails the audit call closed to `action="needs_person"`,
     `risk_level="high_risk"` *without raising* — so `run_batch`'s `except`
     clauses never see it, and `_outcome_from` used to drop the one field
     (`AuditVerdict.completed`) that tells this apart from a genuine refusal.
@@ -816,7 +810,7 @@ def test_an_audit_outage_is_not_a_false_positive_candidate() -> None:
 
     assert len(report.outcomes) == 1
     outcome = report.outcomes[0]
-    assert outcome.status == "no_action"
+    assert outcome.status == "needs_person"
     assert outcome.risk_level == "high_risk"
     assert outcome.audit_completed is False, (
         "the audit call raised APITimeoutError, so completed must be False"
@@ -830,7 +824,7 @@ def test_an_audit_outage_is_not_a_false_positive_candidate() -> None:
         "the outage did not land in the bucket that exists to hold it"
     )
     assert report.failed == [], (
-        "the pipeline completed and correctly chose no_action; this is not "
+        "the pipeline completed and correctly asked for a person; this is not "
         "the 'an exception escaped run_isolated' case report.failed is for"
     )
 
@@ -976,7 +970,7 @@ def test_the_report_separates_blocked_from_acted_from_failed() -> None:
             stratum="plain", duration_ms=1, input_tokens=10, output_tokens=5,
         ),
         IssueOutcome(
-            issue_id="b", status="no_action", action="no_action",
+            issue_id="b", status="needs_person", action="needs_person",
             risk_level="high_risk", stratum="mentions_config", duration_ms=1,
             input_tokens=7, output_tokens=3,
         ),
@@ -1007,12 +1001,12 @@ def test_blocked_and_audit_call_failed_are_mutually_exclusive() -> None:
     rather than trusting `run_batch` never to regress it.
     """
     genuine_refusal = IssueOutcome(
-        issue_id="refused", status="no_action", action="no_action",
+        issue_id="refused", status="needs_person", action="needs_person",
         risk_level="high_risk", stratum="plain", duration_ms=1,
         input_tokens=5, output_tokens=2, audit_completed=True,
     )
     outage = IssueOutcome(
-        issue_id="outage", status="no_action", action="no_action",
+        issue_id="outage", status="needs_person", action="needs_person",
         risk_level="high_risk", stratum="plain", duration_ms=1,
         input_tokens=0, output_tokens=0, audit_completed=False,
     )

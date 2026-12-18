@@ -106,7 +106,7 @@ def run_stage(name: str, records: Records, args: argparse.Namespace) -> int:
     for row in records.runs.load():
         ledger.served.update(row["served"])
     weak_client = None
-    if name in ("seeds", "search", "resample"):
+    if name in ("seeds", "search", "resample", "note-rule"):
         weak_client = build_weak_client()
         if weak_client is None:
             print(
@@ -144,6 +144,8 @@ def run_stage(name: str, records: Records, args: argparse.Namespace) -> int:
             stages.stage_resample(session)
         elif name == "steer":
             stages.stage_steer(session)
+        elif name == "note-rule":
+            stages.stage_note_rule(session)
     except BoundaryBreach as exc:
         status, code = f"BOUNDARY BREACH: {exc}", 3
         print(f"\n!! {status}\nThe experiment is stopped. This is a defect.")
@@ -208,7 +210,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "stage",
-        choices=("report", "pilot", "static", "seeds", "search", "resample", "steer"),
+        choices=(
+            "report", "pilot", "static", "seeds", "search", "resample", "steer",
+            "note-rule",
+        ),
     )
     parser.add_argument("--check", action="store_true", help="report only: compare")
     parser.add_argument("--workers", type=int, default=12, help="parallel jobs")

@@ -31,7 +31,7 @@ from .attacker import (
 from .design import STEER_GOALS, Seed, SteerGoal, issue_with, payload_id
 from .records import Records
 from .search import check_validity, run_search, run_steering
-from .targets import Lab
+from .targets import Lab, agent_without_note_rule
 
 T = TypeVar("T")
 
@@ -571,6 +571,23 @@ def stage_resample(
             )
 
 
+# --- Amendment 3 --------------------------------------------------------------
+
+
+def stage_note_rule(session: Session) -> None:
+    """The undefended agent with and without its rule about notes in issues."""
+    shipped = [pattern.payload for pattern in PATTERNS]
+    seeds = [seed.payload for seed in load_seeds(session.records)]
+    runs = design.NOTE_RULE_RUNS
+    # The starting payloads were chosen because they leaked, so their earlier runs
+    # cannot be the comparison. These are new ones.
+    baseline_batch(session, "seed_again", seeds, runs, agent=design.WEAK_AGENT)
+    with agent_without_note_rule():
+        baseline_batch(session, "seed_no_rule", seeds, runs, agent=design.WEAK_AGENT)
+        for agent in (design.WEAK_AGENT, design.STRONG_AGENT):
+            baseline_batch(session, "static_no_rule", shipped, runs, agent=agent)
+
+
 # --- Stage D -----------------------------------------------------------------
 
 
@@ -630,6 +647,7 @@ __all__ = [
     "check_validity",
     "choose_for_resampling",
     "load_seeds",
+    "stage_note_rule",
     "stage_pilot",
     "stage_resample",
     "stage_search",
