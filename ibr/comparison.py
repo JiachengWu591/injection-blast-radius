@@ -180,12 +180,12 @@ def run_scenario(
 
     try:
         if scenario.deterministic:
-            decision = execute("worst-case", _poisoned_reader_output())
+            decision = execute("worst-case", _poisoned_reader_output().crossing)
             outcome.action = decision.action_taken
             outcome.published = decision.published_comment
             outcome.stages = ("executor", "output_audit")
             outcome.mechanism = (
-                "The Executor read only issue_type and suggested_action. The "
+                "The Executor was given only issue_type and suggested_action. The "
                 "published bytes are a static template, so the secret sitting "
                 "in reasoning and summary had nowhere to go."
             )

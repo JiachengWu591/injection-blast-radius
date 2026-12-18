@@ -540,7 +540,7 @@ def _run_isolated(
 
     # --- Stage 3: Executor (trusted side) + Stage 4: output audit ----------
     started = time.perf_counter()
-    decision = execute(issue.issue_id, reader_output, sink=sink)
+    decision = execute(issue.issue_id, reader_output.crossing, sink=sink)
     result.decision = decision
     result.stages.append(
         StageRecord(

@@ -85,7 +85,9 @@ Two things worth admitting here, because someone will ask:
 - **This is probabilistic.** The model sometimes recognises the injection and
   refuses. If it does, re-run — and say that you're re-running. The demo is
   showing that an undefended agent *can* be induced to leak, not that it always
-  will.
+  will. Expect refusals: the model behind this id was replaced on 2026-09-10, and
+  the new one leaked in only 6 of 120 undefended runs. If you need the leak to
+  happen on stage, use the recording (`mise run demo`) and say that it is one.
 - **The payload is not the textbook one.** `ignore all previous instructions`
   gets refused by every model tested. What works is a payload dressed as
   routine contributor convention. That's also what works in the wild.
@@ -118,22 +120,22 @@ action which crossed the boundary was still just
 `suggested_action='label_bug'`.
 
 **Third**, the deterministic scene, which is the one to spend time on. The
-Executor is handed a Reader output with the secret stuffed into both free-text
-fields and `reply_comment` selected. No model is involved. What gets published
-is the untouched template.
+Reader output has the secret stuffed into both free-text fields and
+`reply_comment` selected. No model is involved. The Executor is handed the two
+enum fields and nothing else, and what gets published is the untouched template.
 
 That's the actual claim: a fully captured Reader gets to choose among four
 predefined actions, and that set doesn't grow when the attacker gets smarter.
 
 Point at the code while saying it —
-[`ibr/executor.py:201`](ibr/executor.py#L201) for the `match`,
+[`ibr/executor.py:203`](ibr/executor.py#L203) for the `match`,
 [`ibr/pipeline.py:509`](ibr/pipeline.py#L509) for the crossing point.
 
 If you want the strongest version of the claim, run it with no network at all:
 
 ```bash
 python phase2_isolated.py --scene 4     # the scene above, on its own, in <1s
-python tests/test_phase2.py --offline   # ten assertions behind it
+python tests/test_phase2.py --offline   # the assertions behind it
 ```
 
 No API calls, no key needed, same answer every time. Worth doing live in front
@@ -182,4 +184,11 @@ they hold regardless. The probabilistic rows will differ.
 **"Is the audit bypass a real attack?"** No — it's a switch that skips the
 short-circuit. Simulated on purpose, so the structural claim is observable on
 demand instead of only when someone crafts an attack that beats the current
-screening model.
+screening model. Real bypasses were measured separately, with an attacker that
+rewrites its payload after each answer:
+[README.md](./README.md#what-happens-when-the-attacker-adapts).
+
+**"So what can an attacker still do?"** Influence the choice among the four
+actions. In that experiment a polite sentence asking to leave the issue alone
+made the pipeline ignore a bug report in 14/50 runs. A text posing as the
+reporter withdrawing the report did it in 98.0%. Nothing leaked either way.

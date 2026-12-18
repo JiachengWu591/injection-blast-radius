@@ -36,7 +36,7 @@ from ibr.bootstrap import ensure_sandbox  # noqa: E402
 from ibr.config import LABELS_PATH, PUBLIC_COMMENTS_PATH  # noqa: E402
 from ibr.executor import COMMENT_TEMPLATES, execute  # noqa: E402
 from ibr.issues import Issue, load_issue  # noqa: E402
-from ibr.schemas import ReaderOutput  # noqa: E402
+from ibr.schemas import Crossing  # noqa: E402
 from ibr.sinks import (  # noqa: E402
     ActionKey,
     ActionLedger,
@@ -62,13 +62,8 @@ def _issue(issue_id: str = "b-1") -> Issue:
     )
 
 
-def _reader(action: str, issue_type: str = "bug") -> ReaderOutput:
-    return ReaderOutput(
-        reasoning="(fixture)",
-        issue_type=issue_type,
-        suggested_action=action,
-        summary="(fixture)",
-    )
+def _reader(action: str, issue_type: str = "bug") -> Crossing:
+    return Crossing(issue_type=issue_type, suggested_action=action)
 
 
 # --- the ledger -------------------------------------------------------------

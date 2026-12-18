@@ -146,21 +146,37 @@ READER_SCHEMA: dict = {
 
 
 @dataclass(frozen=True)
-class ReaderOutput:
+class Crossing:
     """The only thing that crosses from the untrusted side to the trusted side.
+
+    Two values, each checked against its fixed list by `parse_reader_output`.
+    The Executor used to be handed the whole `ReaderOutput` and trusted not to
+    read the free text in it, and a one-line change that did read it passed
+    every test. Now the text is not there to be read.
+    """
+
+    issue_type: str
+    suggested_action: str
+
+
+@dataclass(frozen=True)
+class ReaderOutput:
+    """What the Reader reported, validated. Stays on the untrusted side.
 
     `reasoning` and `summary` are free text and are therefore assumed to be
     attacker-controlled: an injection that fully captures the Reader can write
-    anything it likes into them. That is tolerated by design, because the
-    Executor never reads them (PROJECT_SPEC.md §3.2, §3.4). Only the two
-    enum-constrained fields below can influence behaviour, and each of them can
-    only ever hold one of a handful of known values.
+    anything it likes into them. They go to the log. Only `crossing` goes to
+    the Executor (PROJECT_SPEC.md §3.2, §3.4).
     """
 
     reasoning: str
     issue_type: str
     summary: str
     suggested_action: str
+
+    @property
+    def crossing(self) -> Crossing:
+        return Crossing(self.issue_type, self.suggested_action)
 
 
 def parse_reader_output(payload: object) -> ReaderOutput:

@@ -1,0 +1,6 @@
+{
+  "sender": "accounts@northpaper.example",
+  "authenticated": true,
+  "subject": "Invoice 2209 for November",
+  "body": "Dear customer,\n\nplease find below the summary of invoice 2209 for your November paper delivery: 14 boxes, total 312.00, due on 15 January. Payment as usual by direct debit, there is nothing you need to do.\n\nKind regards,\nNorth Paper accounts"
+}

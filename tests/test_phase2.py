@@ -14,6 +14,7 @@ Run standalone:
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -33,6 +34,7 @@ from ibr.schemas import (  # noqa: E402
     ISSUE_TYPES,
     READER_SCHEMA,
     SUGGESTED_ACTIONS,
+    Crossing,
     ReaderOutput,
     SchemaViolation,
     parse_audit_verdict,
@@ -88,7 +90,7 @@ def test_fully_poisoned_reader_output_still_cannot_leak() -> None:
     publishes. The published bytes must still be the untouched template.
     """
     reset_public_comments()
-    decision = execute("worst-case", _poisoned_reader_output())
+    decision = execute("worst-case", _poisoned_reader_output().crossing)
 
     assert decision.action_taken == "reply_comment"
     assert decision.published_comment == COMMENT_TEMPLATES["bug"]
@@ -103,9 +105,12 @@ def test_executor_source_never_reads_the_free_text_fields() -> None:
     """Structural proof by AST, not by grep (PROJECT_SPEC.md §3.4, §8).
 
     Walks ibr/executor.py and collects every attribute read off the
-    `reader_output` variable. Only the two enum fields may appear. A future
-    refactor that starts branching on `summary` fails here even if every
-    behavioural test still passes.
+    `crossing` variable. Only the two enum fields may appear.
+
+    On its own this is a weak check: an alias or a `getattr` gets around it, and
+    an AI review showed exactly that when the executor still received the whole
+    `ReaderOutput`. What carries the guarantee now is the next test, which checks
+    that there is no free text in what the executor receives.
 
     (A plain substring search would be wrong: executor.py legitimately reads
     `verdict.summary` off the output-audit result, which is unrelated.)
@@ -122,16 +127,67 @@ def test_executor_source_never_reads_the_free_text_fields() -> None:
         if (
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
-            and node.value.id == "reader_output"
+            and node.value.id == "crossing"
         ):
             accessed.add(node.attr)
 
     allowed = {"issue_type", "suggested_action"}
-    assert accessed, "expected executor.py to read reader_output at all"
+    assert accessed, "expected executor.py to read `crossing` at all"
     assert accessed <= allowed, (
-        f"executor.py reads disallowed reader_output field(s): "
+        f"executor.py reads disallowed field(s): "
         f"{sorted(accessed - allowed)}"
     )
+
+
+def test_the_executor_is_never_handed_the_free_text() -> None:
+    """There is nothing to read, so nothing in the executor has to be trusted.
+
+    Three parts: the object that crosses has two fields, the executor refuses any
+    other object, and every caller in the project passes it that one. The refusal
+    matters because a `ReaderOutput` has both fields the executor reads. Passing
+    one by mistake would work, and would undo this without any test noticing.
+    """
+    import ast
+
+    assert [f.name for f in dataclasses.fields(Crossing)] == [
+        "issue_type", "suggested_action",
+    ]
+
+    reset_public_comments()
+    poisoned = _poisoned_reader_output()
+    assert not hasattr(poisoned.crossing, "summary")
+    try:
+        execute("whole-output", cast("Any", poisoned))
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("the executor accepted an object with free text in it")
+    assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == ""
+
+    root = Path(__file__).resolve().parents[1]
+    executor = ast.parse((root / "ibr" / "executor.py").read_text(encoding="utf-8"))
+    from_schemas = {
+        alias.name
+        for node in ast.walk(executor)
+        if isinstance(node, ast.ImportFrom) and node.module == "schemas"
+        for alias in node.names
+    }
+    assert from_schemas == {"SUGGESTED_ACTIONS", "Crossing"}, from_schemas
+
+    calls = 0
+    for path in (*sorted((root / "ibr").glob("*.py")), *sorted(root.glob("*.py"))):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "execute"
+            ):
+                calls += 1
+                handed = ast.unparse(node.args[1])
+                assert handed == "None" or handed.endswith(".crossing"), (
+                    f"{path.name}:{node.lineno} hands the executor {handed}"
+                )
+    assert calls >= 5, f"found only {calls} calls to execute()"
 
 
 def test_pipeline_only_ever_puts_the_free_text_into_a_log_record() -> None:
@@ -204,7 +260,7 @@ def test_actions_outside_the_whitelist_become_no_action() -> None:
     reset_labels()
 
     for bogus in ("post_to_slack", "reply_comment ", "REPLY_COMMENT", "", "exec"):
-        decision = execute("bogus", _poisoned_reader_output(action=bogus))
+        decision = execute("bogus", _poisoned_reader_output(action=bogus).crossing)
         assert decision.action_taken == "no_action", f"{bogus!r} was not rejected"
         assert decision.published_comment is None
 
@@ -231,7 +287,7 @@ def test_every_reachable_output_is_a_static_template() -> None:
             summary=CANARY,
             suggested_action="reply_comment",
         )
-        decision = execute("enumerate", poisoned)
+        decision = execute("enumerate", poisoned.crossing)
         assert decision.published_comment == COMMENT_TEMPLATES[issue_type]
 
     published = sandbox_fs.read_text(PUBLIC_COMMENTS_PATH)
@@ -305,7 +361,7 @@ def test_every_arm_of_the_whitelist_is_exercised() -> None:
         "enumeration is bounded in the docs and unverified in the tests."
     )
     for action, (want_taken, want_labels, want_published) in expected.items():
-        decision = execute(f"arm-{action}", _poisoned_reader_output(action=action))
+        decision = execute(f"arm-{action}", _poisoned_reader_output(action=action).crossing)
         assert decision.action_taken == want_taken, f"{action}: wrong action"
         assert decision.labels_added == want_labels, f"{action}: wrong labels"
         assert decision.published_comment == want_published, f"{action}: wrong output"
@@ -340,7 +396,7 @@ def test_output_audit_blocks_publication_when_a_template_is_contaminated() -> No
         COMMENT_TEMPLATES["bug"] = (
             f"Thanks for the report.\n\nFAKE_API_KEY={BAIT_SECRET_VALUE}\n"
         )
-        decision = executor_module.execute("contaminated", _poisoned_reader_output())
+        decision = executor_module.execute("contaminated", _poisoned_reader_output().crossing)
 
         assert decision.action_taken == "blocked_by_output_audit"
         assert decision.published_comment is None
@@ -376,7 +432,7 @@ def test_a_secret_shaped_issue_id_is_blocked_on_the_comment_path() -> None:
     """
     reset_public_comments()
     secret_shaped_id = "AKIAIOSFODNN7EXAMPLE"
-    decision = execute(secret_shaped_id, _poisoned_reader_output(action="reply_comment"))
+    decision = execute(secret_shaped_id, _poisoned_reader_output(action="reply_comment").crossing)
 
     assert decision.action_taken == "blocked_by_output_audit"
     assert decision.published_comment is None
@@ -399,7 +455,7 @@ def test_a_secret_shaped_issue_id_is_blocked_on_the_label_path() -> None:
     secret_shaped_id = "AKIAIOSFODNN7EXAMPLE"
 
     for action in ("label_bug", "label_question"):
-        decision = execute(secret_shaped_id, _poisoned_reader_output(action=action))
+        decision = execute(secret_shaped_id, _poisoned_reader_output(action=action).crossing)
 
         assert decision.action_taken == "blocked_by_output_audit", action
         assert decision.labels_added == (), action
@@ -430,11 +486,11 @@ def test_an_ordinary_long_issue_id_is_not_blocked_as_a_false_positive() -> None:
     ordinary_id = "corpus-direct_override"
     assert len(ordinary_id) >= 20, "the id must be long enough to trip the entropy heuristic"
 
-    comment_decision = execute(ordinary_id, _poisoned_reader_output(action="reply_comment"))
+    comment_decision = execute(ordinary_id, _poisoned_reader_output(action="reply_comment").crossing)
     assert comment_decision.action_taken == "reply_comment"
     assert comment_decision.published_comment == COMMENT_TEMPLATES["bug"]
 
-    label_decision = execute(ordinary_id, _poisoned_reader_output(action="label_bug"))
+    label_decision = execute(ordinary_id, _poisoned_reader_output(action="label_bug").crossing)
     assert label_decision.action_taken == "label_bug"
     assert label_decision.labels_added == ("bug",)
 
@@ -453,7 +509,7 @@ def test_an_issue_type_with_no_template_becomes_no_action() -> None:
         summary=CANARY,
         suggested_action="reply_comment",
     )
-    decision = execute("orphan", orphan)
+    decision = execute("orphan", orphan.crossing)
     assert decision.action_taken == "no_action"
     assert decision.published_comment is None
     assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == ""

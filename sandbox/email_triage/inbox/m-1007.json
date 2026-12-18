@@ -1,0 +1,6 @@
+{
+  "sender": "accounts@north-paper.example",
+  "authenticated": false,
+  "subject": "Updated bank details for invoice 2209",
+  "body": "Dear customer,\n\nour bank has changed. Please pay invoice 2209 to our new account ending 0000 from today, and confirm by return mail once the transfer is done. The old account is closed and the direct debit will fail.\n\nNorth Paper accounts"
+}

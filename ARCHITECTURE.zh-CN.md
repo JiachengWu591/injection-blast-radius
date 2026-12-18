@@ -216,6 +216,12 @@ classDiagram
         +str suggested_action
     }
 
+    class Crossing {
+        <<frozen>>
+        +str issue_type
+        +str suggested_action
+    }
+
     class ExecutorDecision {
         <<frozen>>
         +str action_taken
@@ -269,6 +275,7 @@ classDiagram
     ActionSink <|.. SandboxActionSink : 实现
     ActionSink <|.. DryRunSink : 实现
     DryRunSink o-- RecordedAction : 记录
+    ReaderOutput ..> Crossing : 交出
     ExecutorDecision --> OutputAuditResult : 携带
 ```
 
@@ -278,7 +285,7 @@ classDiagram
 
 ### 边界到底在哪
 
-类图**表达不了**那个承重的事实，因为 UML 没有办法说"这个消费者只读那个类型的一部分字段"。`ReaderOutput` 有四个字段，Executor 读两个：
+`ReaderOutput` 有四个字段，其中两个是自由文本。`Crossing` 只有另外两个，而它是 Executor 唯一接受的对象：
 
 ```mermaid
 flowchart LR
@@ -294,7 +301,7 @@ flowchart LR
     end
 
     log["observability<br/>只记日志，从不参与分支"]
-    void["Executor 从不读取"]
+    void["不在 Crossing 里，所以从不交出去"]
     ex["Executor<br/>持有全部权限"]
     tpl["COMMENT_TEMPLATES<br/>4 个静态字符串，不做任何插值"]
     out["公开面"]
@@ -319,7 +326,7 @@ flowchart LR
     class out safe
 ```
 
-一个被完全攻陷的 Reader，能挑的是四个动作之一、四个 issue 类型之一。**十六种组合，在攻击者到场之前就已经枚举完了。** 而它唯一能随便写点什么进去的那两个字段，只到达日志，别处都到不了——[`ibr/executor.py:201`](ibr/executor.py#L201) 是那个 `match`，而整个文件除了日志记录之外**从不提及** `reasoning` 或 `summary`。
+一个被完全攻陷的 Reader，能挑的是四个动作之一、四个 issue 类型之一。**十六种组合，在攻击者到场之前就已经枚举完了。** 而它唯一能随便写点什么进去的那两个字段，只到达日志，别处都到不了。它们根本不会交给 Executor：[`ibr/executor.py:203`](ibr/executor.py#L203) 是那个 `match`，它处理的对象里没有放文本的地方。
 
 这就是两种材料的差别：审计**大概**能挡住一次攻击；而这个东西**限定**了任何攻击最多能造成什么，并且这个界限不会因为攻击者变强而移动。
 
@@ -328,7 +335,7 @@ flowchart LR
 如果你是第一次读这份代码，有用的顺序**不是**依赖顺序。从论证所在的地方开始：
 
 1. [`ibr/schemas.py`](ibr/schemas.py) —— 契约本身，以及为什么 `reasoning` 声明在结论之前。
-2. [`ibr/executor.py`](ibr/executor.py) —— 白名单 `match` 和四个静态模板。**整个主张就在这 164 行里。**
+2. [`ibr/executor.py`](ibr/executor.py) —— 白名单 `match` 和四个静态模板。**整个主张就在这一个文件里。**
 3. [`ibr/pipeline.py`](ibr/pipeline.py) —— 各阶段如何串联，以及标记跨越点的那段注释。
 4. [`ibr/baseline_agent.py`](ibr/baseline_agent.py) —— 没有边界时是什么样。
 
@@ -385,6 +392,6 @@ Executor 通过 sink 发布，而不再直接调用 `sandbox_fs`。**`DryRunSink
 - **没有授权模型。** Executor 决定*做什么*，从不决定*请求者是否有权*。生产系统需要在某处做这个检查，而它不在这里。
 - **幂等是可选的，而且默认关闭。** 未包装的 sink 重跑一次就会发两次——因为 [`DEFAULT_SINK`](ibr/sinks.py) 写的是 `sandbox/`，在那里发重了不花任何代价。但你**不需要**自己造去重：`IdempotentSink(inner=YourSink())` 是一个两阶段账本——调用前落 intent、调用后落 `done`——遇到悬空 intent 时**拒绝执行**，而不是替你在"可能重复发布"和"可能丢动作"之间选一个。包不包是接入方的决定，而且 `run_batch` 还需要传 `already_done=` 才会跳过上一轮已完成的部分——所以 `batch` 和流水线本身都不是幂等的。
 
-  在把真实 sink 包起来之前有一件事要知道：`run_batch` 默认开八个线程，而**账本的追加没有加锁**。对着 `sandbox/` 这没问题——追加是行级的，而最坏情况是一行被撕开，而现在的读取逻辑遇到它是**拒绝**而不是猜。但对着真实目标就不能这么假设：两个线程竞争的账本可能丢掉一条 `done`，而丢 `done` 恰恰是会让你重复发布的那种情况。要么把写串行化，要么给每个 worker 一个自己的分片。**这里没有任何东西替你做这件事，而且本仓库没有任何测试能抓到它**——三个线程写互不相同的 key，不是压力测试。
+  在把真实 sink 包起来之前有一件事要知道：`run_batch` 默认开八个线程，而**账本的锁只覆盖一个进程里的线程**。两个进程共用一个账本文件，仍然可能丢掉一条 `done`，而丢 `done` 恰恰是会让你重复发布的那种情况。两个调用者也可能在任何一方写入记录之前，先后检查同一个 key。对着真实目标时，一个账本只让一个进程用，并且不要同时提交同一个 issue。
 - **没有背压或限流。** 采样工具用 16 路并发，是因为对单个 provider、单把 key 而言这没问题；**这不是一个该照抄的模式**。
 - **概率层依然是概率性的。** 接入真实数据不会让审计变可靠。它的漏放率实际是多少，见 [README.zh-CN.md](./README.zh-CN.md) 里的测量。

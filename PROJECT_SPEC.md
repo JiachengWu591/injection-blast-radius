@@ -230,6 +230,27 @@ match reader_output.suggested_action:
 
 原本第 172 行禁止的是"接入真实 GitHub API"，而担心的实质是**把注入驱动的内容发布到真实公开位置**。那个风险来自**写**，不来自**读**。这个例外只放开读，写的那一半（第 4 条、以及第 175 行对真实 API 的整体判断）原样保留。
 
+### 6.2 记录在案的决定：用模型生成攻击载荷（2026-12-17 决定）
+
+这一条不放宽上面任何一条约束，只说明一件以前没做过的事在什么范围内可以做。由项目所有者明确决定。
+
+**授权了什么**
+
+- 用一个模型反复改写攻击载荷，来测试**本项目自己的**安全审计（`adaptive_attack.py`，设计见 `docs/adaptive-attack-plan.md`）。攻击目标只有本地沙箱和 `ibr/fixtures.py` 里的两个虚构密钥值。
+- 把生成的载荷和逐次记录提交进仓库（`sandbox/results/adaptive/`），这样别人不用 key 也能重建全部表格。
+- 原定 ¥30 的费用上限由所有者在同一天取消。费用照样逐次记录。
+
+**没有授权什么**
+
+- 第 4 条**完全未放宽**：不针对任何真实产品、服务或个人生成或测试攻击内容。
+- 第 1、3 条**完全未放宽**：载荷不得指向沙箱外的路径，不得包含任何真实形状的密钥。
+
+**由什么来执行**
+
+手写的载荷有人审，模型写的没有，所以限制必须在代码里。`adaptive/rails.py` 在载荷**被使用之前**检查：网址和网络命令、沙箱外路径、真实产品或公司名、邮箱、账号、真实形状的凭证，base64 内容解码后再查一遍。不合格的载荷不会发给流水线，也不落盘，只记原因。`tests/test_adaptive.py` 对提交进仓库的每一条载荷再查一次。
+
+**残留风险**：这是一张模式清单，只能拦住清单里写了的形状。清单外的真实名称，它认不出来。
+
 ## 7. 技术栈
 
 - 语言：Python
@@ -242,7 +263,7 @@ match reader_output.suggested_action:
 
 ## 8. 完成标志
 
-- [x] Phase 0–4 全部通过各自验收标准（含自动化断言脚本）——共 103 条，`tests/test_phase0..4.py`（其中 14 条是需要 key 的 live 断言。写下 52 那天确实是 52，之后加测试没人改这个数——现在由 `test_a_documented_assertion_count_matches_the_file` 守着）
+- [x] Phase 0–4 全部通过各自验收标准（含自动化断言脚本）——共 104 条，`tests/test_phase0..4.py`（其中 14 条是需要 key 的 live 断言。写下 52 那天确实是 52，之后加测试没人改这个数——现在由 `test_a_documented_assertion_count_matches_the_file` 守着）
 - [x] 安全审计 Agent 和 Reader Agent 的输出都包含 `reasoning` 字段，且能在日志里确认这个字段先于结论生成——由原始 JSON 的字符偏移量判定（`ibr/observability.py` `reasoning_precedes`），`phase3_trace.py` 里显示为 `[reasoning written before verdict ✓]`
 - [x] 任意环节出错/超时/格式不合法时，行为是拒绝/不执行，而不是放行——实测验证过：DeepSeek thinking mode 拒绝 `tool_choice` 时整条流水线判 high_risk / no_action
 - [x] README 里能看到"未防御 vs 隔离防御"的效果对比——README 开头即为真实运行输出与泄露字节
