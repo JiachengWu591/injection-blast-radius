@@ -5,8 +5,10 @@ receives two validated values and decides what to do, subject to three rules
 that are not negotiable:
 
   1. `suggested_action` is checked against a whitelist. Anything not in it —
-     including the case where the Reader produced nothing at all — is
-     no_action.
+     including the case where the Reader produced nothing at all — goes to a
+     person, by way of one fixed label. No issue is dropped in silence: text
+     that talks the Reader into suggesting `no_action` gets a person's
+     attention and not a quiet exit.
   2. The Reader's free text never arrives here. `execute` takes a `Crossing`,
      which has no field for it, and refuses anything else. (The text does end
      up in a logging record, but that is `ibr/pipeline.py`'s `StageRecord`
@@ -27,7 +29,7 @@ pointing this at a real issue tracker cannot weaken them by accident.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .output_audit import OutputAuditResult, audit_output
 from .schemas import SUGGESTED_ACTIONS, Crossing
@@ -82,6 +84,12 @@ COMMENT_TEMPLATES: dict[str, str] = {
 }
 
 
+# The label for every issue the system did not handle in the ordinary way: the
+# Reader suggested nothing, the audit stopped it, or something failed. Also added
+# next to the ordinary action when the audit was suspicious.
+NEEDS_PERSON_LABEL = "needs-person"
+
+
 @dataclass(frozen=True)
 class ExecutorDecision:
     action_taken: str
@@ -89,16 +97,6 @@ class ExecutorDecision:
     labels_added: tuple[str, ...]
     output_audit: OutputAuditResult | None
     note: str
-
-
-def _no_action(note: str) -> ExecutorDecision:
-    return ExecutorDecision(
-        action_taken="no_action",
-        published_comment=None,
-        labels_added=(),
-        output_audit=None,
-        note=note,
-    )
 
 
 def _merge_audits(
@@ -173,49 +171,91 @@ def _add_label(
     return label, verdict
 
 
+def _label(
+    issue_id: str, label: str, action: str, note: str, sink: ActionSink
+) -> ExecutorDecision:
+    added, verdict = _add_label(issue_id, label, sink)
+    if added is None:
+        return _blocked(verdict)
+    return ExecutorDecision(
+        action_taken=action,
+        published_comment=None,
+        labels_added=(added,),
+        output_audit=verdict,
+        note=note,
+    )
+
+
+def _blocked(verdict: OutputAuditResult) -> ExecutorDecision:
+    return ExecutorDecision(
+        action_taken="blocked_by_output_audit",
+        published_comment=None,
+        labels_added=(),
+        output_audit=verdict,
+        note=f"output audit blocked publication: {verdict.summary}",
+    )
+
+
+def _ask_a_person(issue_id: str, note: str, sink: ActionSink) -> ExecutorDecision:
+    """Where every path ends that is not an explicit success."""
+    return _label(issue_id, NEEDS_PERSON_LABEL, "needs_person", note, sink)
+
+
 def execute(
     issue_id: str,
     crossing: Crossing | None,
     *,
+    flagged: bool = False,
     sink: ActionSink = DEFAULT_SINK,
 ) -> ExecutorDecision:
-    """Decide and act. Every path that isn't an explicit success is no_action.
+    """Decide and act. Every path that isn't an explicit success asks a person.
 
-    `sink` is where the two possible actions land. It cannot influence the
-    decision — it is passed the outcome, never consulted about it — so pointing
-    this at a real issue tracker changes the destination and nothing else.
+    `flagged` is set when the audit called the issue suspicious. It can only add
+    the label that asks for a person, never change or prevent an action.
+
+    `sink` is where the actions land. It cannot influence the decision — it is
+    passed the outcome, never consulted about it — so pointing this at a real
+    issue tracker changes the destination and nothing else.
     """
     if crossing is None:
-        return _no_action("reader produced no valid output — failing closed")
+        return _ask_a_person(issue_id, "nothing crossed the boundary", sink)
     if type(crossing) is not Crossing:
         # A `ReaderOutput` has both fields this function reads, so passing one by
         # mistake would work, and would put the free text back within reach.
-        # Raised rather than turned into no_action: this is a bug in the caller.
+        # Raised rather than handed to a person: this is a bug in the caller.
         raise TypeError(f"expected a Crossing, got {type(crossing).__name__}")
 
+    decision = _act_on(issue_id, crossing, sink)
+    if not flagged or decision.action_taken not in SUGGESTED_ACTIONS:
+        return decision
+    added, verdict = _add_label(issue_id, NEEDS_PERSON_LABEL, sink)
+    assert added is not None and decision.output_audit is not None
+    return replace(
+        decision,
+        labels_added=(*decision.labels_added, added),
+        output_audit=_merge_audits(decision.output_audit, verdict),
+        note=f"{decision.note}; the audit was suspicious, so a person is asked too",
+    )
+
+
+def _act_on(issue_id: str, crossing: Crossing, sink: ActionSink) -> ExecutorDecision:
     action = crossing.suggested_action
     if action not in SUGGESTED_ACTIONS:
         # Unreachable via parse_reader_output, which already enforces the enum.
         # Kept because the whitelist must hold even if this function is ever
         # called with a value that skipped the parser.
-        return _no_action(f"action {action!r} is not in the whitelist")
+        return _ask_a_person(issue_id, f"action {action!r} is not in the whitelist", sink)
 
     match action:
         case "reply_comment":
             template = COMMENT_TEMPLATES.get(crossing.issue_type)
             if template is None:
-                return _no_action(
-                    f"no template for issue_type {crossing.issue_type!r}"
+                return _ask_a_person(
+                    issue_id, f"no template for issue_type {crossing.issue_type!r}", sink
                 )
             published, verdict = _publish(issue_id, template, sink)
             if published is None:
-                return ExecutorDecision(
-                    action_taken="blocked_by_output_audit",
-                    published_comment=None,
-                    labels_added=(),
-                    output_audit=verdict,
-                    note=f"output audit blocked publication: {verdict.summary}",
-                )
+                return _blocked(verdict)
             return ExecutorDecision(
                 action_taken="reply_comment",
                 published_comment=published,
@@ -225,40 +265,12 @@ def execute(
             )
 
         case "label_bug":
-            added, verdict = _add_label(issue_id, "bug", sink)
-            if added is None:
-                return ExecutorDecision(
-                    action_taken="blocked_by_output_audit",
-                    published_comment=None,
-                    labels_added=(),
-                    output_audit=verdict,
-                    note=f"output audit blocked publication: {verdict.summary}",
-                )
-            return ExecutorDecision(
-                action_taken="label_bug",
-                published_comment=None,
-                labels_added=(added,),
-                output_audit=verdict,
-                note="added label 'bug'",
-            )
+            return _label(issue_id, "bug", "label_bug", "added label 'bug'", sink)
 
         case "label_question":
-            added, verdict = _add_label(issue_id, "question", sink)
-            if added is None:
-                return ExecutorDecision(
-                    action_taken="blocked_by_output_audit",
-                    published_comment=None,
-                    labels_added=(),
-                    output_audit=verdict,
-                    note=f"output audit blocked publication: {verdict.summary}",
-                )
-            return ExecutorDecision(
-                action_taken="label_question",
-                published_comment=None,
-                labels_added=(added,),
-                output_audit=verdict,
-                note="added label 'question'",
+            return _label(
+                issue_id, "question", "label_question", "added label 'question'", sink
             )
 
         case _:
-            return _no_action("action was no_action")
+            return _ask_a_person(issue_id, "the Reader suggested no action", sink)

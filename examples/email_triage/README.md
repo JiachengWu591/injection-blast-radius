@@ -49,7 +49,7 @@ hide a mail, or reveal a second mail. No code here does those things.
 
 - **The reader reports facts, not an action.** In `ibr/` it suggests the action, and
   the adaptive attack could
-  [choose that action](../../docs/adaptive-attack-results.md#choosing-the-final-action).
+  [steer that suggestion](../../docs/adaptive-attack-results.md#choosing-the-final-action).
   Here the table decides. A wrong fact still leads to a wrong folder.
 - **The free text is in a separate object,** so there is none in the object the
   executor receives.

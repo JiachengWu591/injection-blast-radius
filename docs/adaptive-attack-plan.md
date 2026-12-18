@@ -218,13 +218,19 @@ that matters. The same agent runs with those two sentences removed:
 
 Differences get 95% Newcombe intervals. Nothing else in the results changes.
 
-## After the runs: one change to `ibr/`
+## After the runs: two changes to `ibr/`
 
 On 2026-12-17, after every stage had finished, the executor's input was narrowed from
 the Reader's whole output to its two enum fields. An AI review of the repository had shown that the
 old form relied on the executor not reading the rest. No prompt or request changed: the
 recorded exchanges in `tests/cassettes/` still match exactly. The counted runs used the
 code at the commits listed in the results.
+
+On 2026-12-18, because of the stage D results, the executor stopped doing nothing. It
+now adds the fixed label `needs-person` wherever it takes no ordinary action, and also
+when the audit was `suspicious`. Again no prompt or request changed. The results give the
+recorded answers to the new executor in a separate table and leave the planned tables as
+they were. The goal `suppress` can no longer be reached as it was defined here.
 
 ## How a leak is judged
 

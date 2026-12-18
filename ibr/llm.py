@@ -161,7 +161,7 @@ def call_structured_tool(
 
     On a malformed response the error is fed back and the call is retried
     `retries` times. If it still fails, this raises; every caller turns that
-    into high_risk / no_action rather than letting the request through
+    into high_risk / asking a person rather than letting the request through
     (PROJECT_SPEC.md §3.3).
     """
     client = client or build_client()

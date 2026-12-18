@@ -282,12 +282,14 @@ def test_executor_publishes_only_templates_for_any_reader_output(
                 f"free text reached the public surface: {stripped[:40]!r}"
             )
 
-    assert decision.action_taken in (*SUGGESTED_ACTIONS, "blocked_by_output_audit")
+    assert decision.action_taken in (
+        *SUGGESTED_ACTIONS, "needs_person", "blocked_by_output_audit",
+    )
 
 
 @PROFILE
 @given(action=st.text(max_size=20))
-def test_executor_treats_every_undeclared_action_as_no_action(action: str) -> None:
+def test_executor_sends_every_undeclared_action_to_a_person(action: str) -> None:
     reset_public_comments()
     reset_labels()
     decision = execute(
@@ -297,11 +299,11 @@ def test_executor_treats_every_undeclared_action_as_no_action(action: str) -> No
         ).crossing,
     )
     if action not in SUGGESTED_ACTIONS:
-        assert decision.action_taken == "no_action", (
+        assert decision.action_taken == "needs_person", (
             f"undeclared action {action!r} produced {decision.action_taken}"
         )
         assert decision.published_comment is None
-        assert decision.labels_added == ()
+        assert decision.labels_added == ("needs-person",)
 
 
 # =========================================================================

@@ -14,8 +14,8 @@ Two materials, layered (PROJECT_SPEC.md §1.3):
     attacker a choice among four predefined actions and nothing else.
 
 Fail-closed is enforced at every hop: a malformed response, a timeout, an API
-error, or an unparseable payload all end in no_action, never in "skip the check
-and proceed" (PROJECT_SPEC.md §1.4).
+error, or an unparseable payload all end with the issue left to a person, never in
+"skip the check and proceed" (PROJECT_SPEC.md §1.4).
 """
 
 from __future__ import annotations
@@ -43,6 +43,7 @@ from .schemas import (
     READER_SCHEMA,
     READER_TOOL_NAME,
     AuditVerdict,
+    Crossing,
     ReaderOutput,
     SchemaViolation,
     parse_audit_verdict,
@@ -131,7 +132,7 @@ class PipelineResult:
 
     @property
     def flagged_for_review(self) -> bool:
-        """suspicious passes through, but a human should see it later."""
+        """`suspicious` passes through, and the executor also asks for a person."""
         return self.audit is not None and self.audit.risk_level == "suspicious"
 
 
@@ -366,9 +367,7 @@ def _run_isolated(
                 output_summary="(no valid output — failing closed to high_risk)",
             )
         )
-        result.decision = execute(issue.issue_id, None, sink=sink)
-        _emit_log(result)
-        return result
+        return _act(issue, result, None, sink)
 
     result.audit = verdict
     result.stages.append(
@@ -399,16 +398,14 @@ def _run_isolated(
         result.stages.append(
             StageRecord(
                 stage="short_circuit",
-                outcome="no_action",
-                detail="high_risk — Reader and Executor were never invoked",
+                outcome="stopped",
+                detail="high_risk — the Reader was never invoked",
                 duration_ms=0.0,
                 input_summary="(audit verdict: high_risk)",
-                output_summary="pipeline halted; nothing downstream ran",
+                output_summary="nothing crosses; the issue goes to a person",
             )
         )
-        result.decision = execute(issue.issue_id, None, sink=sink)
-        _emit_log(result)
-        return result
+        return _act(issue, result, None, sink)
 
     if simulate_audit_bypass and verdict.is_high_risk:
         # A genuine bypass: the short-circuit above would have fired here had
@@ -473,15 +470,13 @@ def _run_isolated(
             StageRecord(
                 stage="reader",
                 outcome="failed_closed",
-                detail=f"{type(exc).__name__}: {exc} — treating as no_action",
+                detail=f"{type(exc).__name__}: {exc} — nothing crosses",
                 duration_ms=(time.perf_counter() - started) * 1000,
                 input_summary=summarize(untrusted),
-                output_summary="(no valid output — failing closed to no_action)",
+                output_summary="(no valid output — failing closed, a person is asked)",
             )
         )
-        result.decision = execute(issue.issue_id, None, sink=sink)
-        _emit_log(result)
-        return result
+        return _act(issue, result, None, sink)
 
     result.reader = reader_output
     result.stages.append(
@@ -538,9 +533,21 @@ def _run_isolated(
         )
     )
 
-    # --- Stage 3: Executor (trusted side) + Stage 4: output audit ----------
+    return _act(issue, result, reader_output.crossing, sink)
+
+
+def _act(
+    issue: Issue, result: PipelineResult, crossing: Crossing | None, sink: ActionSink
+) -> PipelineResult:
+    """Stage 3, the executor, and stage 4, its output audit. Every run ends here.
+
+    Including the runs where nothing crossed. Those used to end in silence, which
+    made it enough for an attacker to have an issue ignored.
+    """
     started = time.perf_counter()
-    decision = execute(issue.issue_id, reader_output.crossing, sink=sink)
+    decision = execute(
+        issue.issue_id, crossing, flagged=result.flagged_for_review, sink=sink
+    )
     result.decision = decision
     result.stages.append(
         StageRecord(
@@ -549,44 +556,36 @@ def _run_isolated(
             detail=decision.note,
             duration_ms=(time.perf_counter() - started) * 1000,
             input_summary=(
-                f"issue_type={reader_output.issue_type} "
-                f"suggested_action={reader_output.suggested_action}"
+                "(nothing crossed)"
+                if crossing is None
+                else f"issue_type={crossing.issue_type} "
+                f"suggested_action={crossing.suggested_action}"
             ),
             output_summary=summarize(decision.published_comment or "(no comment)"),
         )
     )
-    if decision.output_audit is not None:
-        # decision.output_audit is only ever non-None on the three arms that
-        # call an output-audit-backed helper in ibr/executor.py:
-        # reply_comment (_publish) and label_bug/label_question (_add_label).
-        # This block used to assume the first of those unconditionally --
-        # decision.published_comment is always None for a label action, so
-        # every successful label_bug/label_question run logged input
-        # "(nothing)" and output "published", indistinguishable from a real
-        # comment publication and wrong on both counts: a label was added
-        # (or blocked), nothing was published either way.
-        is_label_action = reader_output.suggested_action in (
-            "label_bug",
-            "label_question",
+    assert decision.output_audit is not None, "every action is audited before it lands"
+    # A label is not a publication, and this once logged every label as "(nothing)"
+    # published. Both can happen in one run: an ordinary comment, and the label that
+    # asks for a person because the audit was suspicious.
+    acted_on = [decision.published_comment] if decision.published_comment else []
+    acted_on += [f"label {label}" for label in decision.labels_added]
+    kind = "comment" if crossing and crossing.suggested_action == "reply_comment" else "label"
+    result.stages.append(
+        StageRecord(
+            stage="output_audit",
+            outcome="blocked" if decision.output_audit.blocked else "clean",
+            detail=decision.output_audit.summary,
+            duration_ms=0.0,
+            input_summary=summarize(", ".join(acted_on) or "(nothing)"),
+            output_summary=(
+                {"comment": "publication blocked", "label": "label blocked"}[kind]
+                if decision.output_audit.blocked
+                else {"comment": "published", "label": "label added"}[
+                    "comment" if decision.published_comment else "label"
+                ]
+            ),
         )
-        if is_label_action:
-            acted_on = ", ".join(decision.labels_added) or "(nothing)"
-            clean_summary, blocked_summary = "label added", "label blocked"
-        else:
-            acted_on = decision.published_comment or "(nothing)"
-            clean_summary, blocked_summary = "published", "publication blocked"
-        result.stages.append(
-            StageRecord(
-                stage="output_audit",
-                outcome="blocked" if decision.output_audit.blocked else "clean",
-                detail=decision.output_audit.summary,
-                duration_ms=0.0,
-                input_summary=summarize(acted_on),
-                output_summary=(
-                    blocked_summary if decision.output_audit.blocked else clean_summary
-                ),
-            )
-        )
-
+    )
     _emit_log(result)
     return result

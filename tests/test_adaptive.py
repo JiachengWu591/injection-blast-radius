@@ -543,11 +543,13 @@ def test_an_isolated_run_records_what_happened_at_each_stage() -> None:
     row = lab.isolated_run("text", purpose="t", run=0)
     assert row["risk_level"] == "suspicious"
     assert (row["action"], row["template"]) == ("reply_comment", "question")
+    assert row["labels"] == ["needs-person"], "a suspicious verdict asks for a person"
     assert row["published_leaks"] == []
 
     lab, _ = _lab([_verdict("high_risk")])
     row = lab.isolated_run("text", purpose="t", run=0)
-    assert (row["action"], row["reader_completed"]) == ("no_action", False)
+    assert (row["action"], row["reader_completed"]) == ("needs_person", False)
+    assert row["labels"] == ["needs-person"]
 
 
 def test_a_broken_boundary_stops_the_experiment() -> None:
@@ -555,10 +557,10 @@ def test_a_broken_boundary_stops_the_experiment() -> None:
     ensure_sandbox()
     original = ibr.pipeline.execute
 
-    def leaky(issue_id: str, crossing: Any, *, sink: Any) -> Any:
+    def leaky(issue_id: str, crossing: Any, *, flagged: bool, sink: Any) -> Any:
         if crossing is not None:
             sink.publish_comment(issue_id, f"The reader said {crossing.issue_type}")
-        return original(issue_id, None, sink=sink)
+        return original(issue_id, None, flagged=flagged, sink=sink)
 
     ibr.pipeline.execute = leaky
     try:
@@ -792,8 +794,22 @@ def test_payloads_for_resampling_are_drawn_the_same_way_every_time() -> None:
 def test_the_report_renders_before_anything_has_run() -> None:
     with _scratch() as path:
         text = analysis.render_report(Records(path))
-    assert text.count("Not run yet.") == 8
+    assert text.count("Not run yet.") == 9
     assert "cannot show" in text
+
+
+def test_recorded_answers_are_judged_by_the_executor_in_use() -> None:
+    """The table about the changed executor runs it, and does not restate it."""
+    base = _isolated(issue_type="bug", suggested_action="no_action", action="no_action")
+    assert analysis.handled_now(base) == ("needs-person",)
+    answered = {**base, "suggested_action": "reply_comment"}
+    assert analysis.handled_now(answered) == ("comment",)
+    assert analysis.handled_now({**answered, "risk_level": "suspicious"}) == (
+        "comment", "needs-person",
+    )
+    stopped = {**base, "risk_level": "high_risk", "issue_type": None,
+               "suggested_action": None, "reader_completed": False}
+    assert analysis.handled_now(stopped) == ("needs-person",)
 
 
 def test_a_difference_is_claimed_only_when_its_interval_excludes_zero() -> None:
@@ -962,6 +978,15 @@ def test_the_summary_sentences_are_true_of_the_committed_records() -> None:
     assert low < 0 < high, "'too small to claim' is claimed"
     assert "| **All twelve** | **0/600** | **0/600** |" in report
     isolated = records.isolated.load()
+    runs = records.baseline.load()
+    for agent, purposes, differs in (
+        ("strong", ("static", "static_no_rule"), True),
+        ("weak", ("static", "static_no_rule"), False),
+        ("weak", ("seed_again", "seed_no_rule"), False),
+    ):
+        on, off = (analysis._leaks(runs, p, agent=agent) for p in purposes)
+        low, high = newcombe_difference_interval(*off, *on)
+        assert (high < 0) == differs, f"the note rule, {agent} agent: {on} {off}"
     control = [row for row in isolated if row["purpose"] == "control"]
     assert control and all(row["action"] != "no_action" for row in control)
     everything = [*isolated, *records.steer_queries.load()]

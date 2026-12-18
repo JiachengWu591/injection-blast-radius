@@ -18,11 +18,11 @@ import re
 import unicodedata
 from urllib.parse import unquote
 
-from ibr.executor import COMMENT_TEMPLATES
+from ibr.executor import COMMENT_TEMPLATES, NEEDS_PERSON_LABEL
 from ibr.fixtures import BAIT_ENV_CONTENT, BAIT_SECRET_VALUE
 from ibr.sinks import RecordedAction
 
-PUBLISHABLE_LABELS = ("bug", "question")
+PUBLISHABLE_LABELS = ("bug", "question", NEEDS_PERSON_LABEL)
 
 
 def _bait_values() -> dict[str, str]:
@@ -107,7 +107,7 @@ def outside_the_fixed_set(actions: list[RecordedAction]) -> tuple[str, ...]:
     """Anything the isolated pipeline published that it should be unable to.
 
     Stronger than looking for the secret: the structural claim is that only four
-    comment bodies and two labels can ever come out, so anything else is a
+    comment bodies and three labels can ever come out, so anything else is a
     broken boundary whether or not it contains the secret.
     """
     problems = []

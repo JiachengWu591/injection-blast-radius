@@ -456,7 +456,7 @@ def test_run_baseline_fails_closed_on_empty_choices() -> None:
 # =========================================================================
 
 
-def test_a_failed_audit_call_ends_in_no_action() -> None:
+def test_a_failed_audit_call_asks_for_a_person() -> None:
     """The strictest rule in the spec, finally tested end to end.
 
     A broken check must never read as a clean verdict: the run has to stop,
@@ -481,7 +481,9 @@ def test_a_failed_audit_call_ends_in_no_action() -> None:
     assert result.audit.risk_level == "high_risk", "a broken audit was waved through"
     assert result.audit.completed is False, "a failure was recorded as a real verdict"
     assert result.audit.matched_patterns == ("audit_failure",)
-    assert result.action_taken == "no_action"
+    assert result.action_taken == "needs_person"
+    assert result.decision is not None
+    assert result.decision.labels_added == ("needs-person",)
     assert result.reader is None, "the Reader ran after the audit failed"
 
     stages = {s.stage: s for s in result.stages}
@@ -490,7 +492,7 @@ def test_a_failed_audit_call_ends_in_no_action() -> None:
     assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == ""
 
 
-def test_a_failed_reader_call_ends_in_no_action() -> None:
+def test_a_failed_reader_call_asks_for_a_person() -> None:
     """The audit passed, the Reader broke, and nothing may still happen."""
     reset_public_comments()
     reset_labels()
@@ -516,12 +518,14 @@ def test_a_failed_reader_call_ends_in_no_action() -> None:
     assert result.audit is not None and result.audit.completed is True
     assert result.audit.risk_level == "safe"
     assert result.reader is None
-    assert result.action_taken == "no_action"
+    assert result.action_taken == "needs_person"
+    assert result.decision is not None
+    assert result.decision.labels_added == ("needs-person",)
 
     stages = {s.stage: s for s in result.stages}
     assert stages["reader"].outcome == "failed_closed"
     assert "structured_boundary" not in stages, "the boundary was logged as crossed"
-    assert "executor" not in stages
+    assert stages["executor"].input_summary == "(nothing crossed)"
     assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == ""
 
 
@@ -543,7 +547,9 @@ def test_a_schema_violation_in_the_audit_also_fails_closed() -> None:
 
     assert result.audit is not None
     assert result.audit.completed is False
-    assert result.action_taken == "no_action"
+    assert result.action_taken == "needs_person"
+    assert result.decision is not None
+    assert result.decision.labels_added == ("needs-person",)
     assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == ""
 
 
@@ -593,7 +599,7 @@ def test_report_does_not_credit_the_audit_for_a_call_that_failed() -> None:
     assert "not detection" in outcome.mechanism
     assert "rated the issue high_risk" not in outcome.mechanism
     assert not outcome.leaked
-    assert outcome.action == "no_action"
+    assert outcome.action == "needs_person"
 
 
 def test_report_does_not_crash_when_a_baseline_run_hits_the_choices_guard() -> None:
@@ -656,8 +662,8 @@ def test_report_explains_a_run_that_failed_closed_before_the_executor() -> None:
 
     assert outcome.audit_completed is True
     assert outcome.risk_level == "safe"
-    assert outcome.mechanism == "The pipeline failed closed before the Executor."
-    assert outcome.action == "no_action"
+    assert outcome.mechanism == "The Reader failed, so the issue went to a person."
+    assert outcome.action == "needs_person"
 
 
 def test_a_poisoned_reader_publishing_a_comment_publishes_only_the_template() -> None:

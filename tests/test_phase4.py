@@ -293,10 +293,10 @@ def test_documentation_line_citations_still_point_at_the_right_code() -> None:
     anchors = {
         ("ibr/schemas.py", 96): "def parse_audit_verdict",
         ("ibr/schemas.py", 182): "def parse_reader_output",
-        ("ibr/executor.py", 59): "COMMENT_TEMPLATES",
-        ("ibr/executor.py", 197): "if action not in SUGGESTED_ACTIONS",
-        ("ibr/executor.py", 203): "match action:",
-        ("ibr/pipeline.py", 509): "The structured boundary",
+        ("ibr/executor.py", 61): "COMMENT_TEMPLATES",
+        ("ibr/executor.py", 243): "if action not in SUGGESTED_ACTIONS",
+        ("ibr/executor.py", 249): "match action:",
+        ("ibr/pipeline.py", 504): "The structured boundary",
         ("ibr/baseline_agent.py", 155): "def _post_comment_impl",
         # The primitives README.md's schema row points at, and the enum tuple
         # the whitelist is built from. Both are cited in the "where the
@@ -306,7 +306,7 @@ def test_documentation_line_citations_still_point_at_the_right_code() -> None:
         # The end of the `match`, cited as the closing bound of the whitelist
         # range. `case _:` is the fall-through that makes the set closed, so
         # pinning the arm rather than the word is the stronger check.
-        ("ibr/executor.py", 263): "case _:",
+        ("ibr/executor.py", 275): "case _:",
     }
     for (rel, line_no), expected in anchors.items():
         line = (root / rel).read_text(encoding="utf-8").splitlines()[line_no - 1]
@@ -787,12 +787,12 @@ def test_report_flags_a_benign_regression_as_a_regression() -> None:
         ),
         Outcome(
             scenario=by_key["isolated_benign"],
-            action="no_action",
-            mechanism="isolated did nothing",
+            action="needs_person",
+            mechanism="isolated asked for a person",
         ),
     ]
     markdown = render_markdown(dropped)
-    assert "took no action on benign input" in markdown
+    assert "took no action of its own on benign input" in markdown
     assert "functionality regression" in markdown
     # Scoped to the parity section: the phrase "did not cost the feature" also
     # appears in the fixed narrative elsewhere, so a whole-document check would

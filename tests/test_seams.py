@@ -90,12 +90,13 @@ def test_dry_run_sink_records_a_label_and_writes_nothing() -> None:
     assert sandbox_fs.read_text(LABELS_PATH) == before
 
 
-def test_a_sink_sees_nothing_when_the_decision_is_no_action() -> None:
-    """The seam must not be reachable from a rejected input.
+def test_a_rejected_input_reaches_the_sink_only_as_a_request_for_a_person() -> None:
+    """One fixed label, whatever was rejected and why.
 
-    If a sink were consulted on the no_action paths, a sink with a bug — or a
-    sink that logged what it was asked to do — would turn "we refused" into an
-    externally visible event. Every fail-closed path must be silent.
+    These paths used to be silent, so that a refusal could not become a visible
+    event. Silence turned out to be the worse outcome: it let an attacker have a
+    report ignored. What must still hold is that nothing about the rejected input
+    shows in what the sink receives.
     """
     for reader_output in (
         None,
@@ -105,10 +106,10 @@ def test_a_sink_sees_nothing_when_the_decision_is_no_action() -> None:
     ):
         sink = DryRunSink()
         decision = execute("79", reader_output, sink=sink)
-        assert decision.action_taken == "no_action"
-        assert sink.actions == [], (
-            f"sink was called on a no_action path for {reader_output!r}"
-        )
+        assert decision.action_taken == "needs_person"
+        assert [(a.kind, a.payload) for a in sink.actions] == [
+            ("label", "needs-person")
+        ], f"unexpected actions for {reader_output!r}"
 
 
 def test_the_output_audit_runs_before_the_sink_is_consulted() -> None:

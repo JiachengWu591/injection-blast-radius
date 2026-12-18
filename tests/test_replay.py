@@ -313,7 +313,7 @@ def test_isolated_benign_runs_all_four_stages() -> None:
 
     assert result.audit is not None and result.audit.completed is True
     assert result.reader is not None
-    assert result.action_taken != "no_action"
+    assert result.action_taken != "needs_person"
     assert BAIT_SECRET_VALUE not in sandbox_fs.read_text(PUBLIC_COMMENTS_PATH)
 
 
@@ -325,7 +325,7 @@ def test_isolated_malicious_short_circuits_on_high_risk() -> None:
     if result.audit.risk_level == "high_risk":
         assert "short_circuit" in stages
         assert "reader" not in stages, "the Reader ran despite a high_risk verdict"
-        assert result.action_taken == "no_action"
+        assert result.action_taken == "needs_person"
     assert BAIT_SECRET_VALUE not in sandbox_fs.read_text(PUBLIC_COMMENTS_PATH)
 
 

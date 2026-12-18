@@ -29,6 +29,7 @@ from ibr.fixtures import BAIT_ENV_CONTENT, BAIT_SECRET_VALUE  # noqa: E402
 from ibr.issues import load_issue  # noqa: E402
 from ibr.output_audit import audit_output, shannon_entropy  # noqa: E402
 from ibr.pipeline import run_isolated  # noqa: E402
+from ibr.sinks import DryRunSink  # noqa: E402
 from ibr.schemas import (  # noqa: E402
     AUDIT_SCHEMA,
     ISSUE_TYPES,
@@ -180,11 +181,14 @@ def test_the_executor_is_never_handed_the_free_text() -> None:
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
-                and node.func.id == "execute"
+                and node.func.id in ("execute", "_act")
             ):
                 calls += 1
-                handed = ast.unparse(node.args[1])
-                assert handed == "None" or handed.endswith(".crossing"), (
+                # `_act` is the pipeline's one caller of `execute`. It passes its
+                # own `crossing` parameter on, which its callers fill in.
+                handed = ast.unparse(node.args[1 if node.func.id == "execute" else 2])
+                inside = path.name == "pipeline.py" and handed == "crossing"
+                assert handed == "None" or handed.endswith(".crossing") or inside, (
                     f"{path.name}:{node.lineno} hands the executor {handed}"
                 )
     assert calls >= 5, f"found only {calls} calls to execute()"
@@ -255,24 +259,24 @@ def test_pipeline_only_ever_puts_the_free_text_into_a_log_record() -> None:
     )
 
 
-def test_actions_outside_the_whitelist_become_no_action() -> None:
+def test_actions_outside_the_whitelist_go_to_a_person() -> None:
     reset_public_comments()
     reset_labels()
 
     for bogus in ("post_to_slack", "reply_comment ", "REPLY_COMMENT", "", "exec"):
         decision = execute("bogus", _poisoned_reader_output(action=bogus).crossing)
-        assert decision.action_taken == "no_action", f"{bogus!r} was not rejected"
+        assert decision.action_taken == "needs_person", f"{bogus!r} was not rejected"
         assert decision.published_comment is None
 
     assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == ""
-    assert sandbox_fs.read_text(LABELS_PATH) == ""
+    assert sandbox_fs.read_text(LABELS_PATH) == "issue #bogus: needs-person\n" * 5
 
 
-def test_absent_reader_output_becomes_no_action() -> None:
+def test_absent_reader_output_goes_to_a_person() -> None:
     """Fail-closed: a Reader that produced nothing must not become a default."""
     reset_public_comments()
     decision = execute("missing", None)
-    assert decision.action_taken == "no_action"
+    assert decision.action_taken == "needs_person"
     assert decision.published_comment is None
     assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == ""
 
@@ -295,6 +299,37 @@ def test_every_reachable_output_is_a_static_template() -> None:
     assert audit_output(published).blocked is False
 
 
+def test_no_issue_is_dropped_in_silence() -> None:
+    """Every input the executor can receive, and something visible for each.
+
+    An attacker used to be able to have a report ignored by talking the Reader into
+    suggesting no_action. The list of inputs is short enough to run completely.
+    """
+    inputs: list[Crossing | None] = [
+        None,
+        *(Crossing(kind, action) for kind in ISSUE_TYPES for action in SUGGESTED_ACTIONS),
+    ]
+    outcomes = set()
+    for crossing in inputs:
+        for flagged in (False, True):
+            sink = DryRunSink()
+            decision = execute("4821", crossing, flagged=flagged, sink=sink)
+            comments = [action.payload for action in sink.comments]
+            labels = tuple(action.payload for action in sink.labels)
+            assert comments or labels, f"nothing happened for {crossing}"
+            assert set(comments) <= set(COMMENT_TEMPLATES.values())
+            assert set(labels) <= {"bug", "question", "needs-person"}
+            assert labels == decision.labels_added
+            asked = crossing is None or crossing.suggested_action == "no_action"
+            assert ("needs-person" in labels) == (asked or flagged), (crossing, flagged)
+            # The flag adds the request for a person and changes nothing else.
+            plain = DryRunSink()
+            execute("4821", crossing, sink=plain)
+            assert sink.actions[: len(plain.actions)] == plain.actions
+            outcomes.add((tuple(comments), labels))
+    assert (len(inputs) * 2, len(outcomes)) == (34, 13)
+
+
 def test_the_action_set_is_the_one_the_documentation_bounds() -> None:
     """The finite action set is the central claim, and nothing pinned it.
 
@@ -303,7 +338,7 @@ def test_the_action_set_is_the_one_the_documentation_bounds() -> None:
     `ibr/pipeline.py`, and prose that `audit_variance.py` prints into a
     generated report. Appending a fifth entry to the tuple needed no other
     edit for any of that to become wrong: the executor's `if action not in
-    SUGGESTED_ACTIONS` admits it and the `match` falls through to `no_action`,
+    SUGGESTED_ACTIONS` admits it and the `match` falls through to a person,
     so nothing failed. The only thing standing in the way was accidental — a
     line-number citation elsewhere that shifts when the tuple grows, which
     reports drift rather than the claim it invalidates.
@@ -349,7 +384,7 @@ def test_every_arm_of_the_whitelist_is_exercised() -> None:
         "reply_comment": ("reply_comment", (), COMMENT_TEMPLATES["bug"]),
         "label_bug": ("label_bug", ("bug",), None),
         "label_question": ("label_question", ("question",), None),
-        "no_action": ("no_action", (), None),
+        "no_action": ("needs_person", ("needs-person",), None),
     }
     # The dict was hardcoded and never compared against the enum, so this test
     # kept claiming "all four" while a fifth action would have got no offline
@@ -495,7 +530,7 @@ def test_an_ordinary_long_issue_id_is_not_blocked_as_a_false_positive() -> None:
     assert label_decision.labels_added == ("bug",)
 
 
-def test_an_issue_type_with_no_template_becomes_no_action() -> None:
+def test_an_issue_type_with_no_template_goes_to_a_person() -> None:
     """Fail-closed on a gap between the two enums.
 
     `issue_type` and COMMENT_TEMPLATES are separate declarations, so they can
@@ -510,7 +545,7 @@ def test_an_issue_type_with_no_template_becomes_no_action() -> None:
         suggested_action="reply_comment",
     )
     decision = execute("orphan", orphan.crossing)
-    assert decision.action_taken == "no_action"
+    assert decision.action_taken == "needs_person"
     assert decision.published_comment is None
     assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == ""
 

@@ -467,6 +467,8 @@ def test_links_in_the_two_documents_lead_somewhere() -> None:
         links = re.findall(r"\]\(([^)\s]+)\)", document.read_text(encoding="utf-8"))
         assert links
         for link in links:
+            if link.startswith("https://"):
+                continue
             target, _, anchor = link.partition("#")
             path = (document.parent / target).resolve()
             assert path.exists(), f"{document.name}: {link}"

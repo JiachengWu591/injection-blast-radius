@@ -66,7 +66,7 @@ Executor Agent   ← 有执行权限，但只读 schema 里的枚举字段做决
 }
 ```
 
-**下游规则**：`high_risk` 直接短路，走 `no_action`，不再进入 Reader/Executor（省成本，也不给后续环节任何机会）。`suspicious` 正常进入 Reader/Executor，但在可观测性日志里打一个标记供人复核。`safe` 正常流转。
+**下游规则**：`high_risk` 直接短路，不再进入 Reader（省成本，也不给后续环节任何机会），Executor 只打上 `needs-person` 标签。`suspicious` 正常进入 Reader/Executor，并额外打上这个标签供人复核。`safe` 正常流转。（2026-12-18 修订，见 §3.4。）
 
 `reasoning` 字段必须排在 `risk_level` 之前——模型是逐字生成的，先把分析过程写出来，再给结论，结论才更可靠；直接跳到结论会让判断变得武断。这不是格式偏好，是让 CoT 在结构化输出里生效的具体方式。
 
@@ -94,7 +94,7 @@ Executor Agent   ← 有执行权限，但只读 schema 里的枚举字段做决
 失败处理（fail-closed 的具体落实）：
 
 1. 一次调用没能产出合法 schema（字段缺失、类型不对、返回空、或模型没有按预期调用该 tool），把错误信息喂回去重试一次。
-2. 重试后仍然失败，**直接判定为 `high_risk` / `no_action`**，绝不允许"格式错了就放行"。
+2. 重试后仍然失败，**直接判定为 `high_risk`，交给人处理**，绝不允许"格式错了就放行"。
 
 ### 3.4 Executor Agent 决策逻辑
 
@@ -108,14 +108,16 @@ match reader_output.suggested_action:
     case "label_question":
         add_label("question")
     case "no_action" | 其他任何不在枚举里的值 | reader输出解析失败:
-        pass
+        add_label("needs-person")
 ```
 
 **硬性要求（不得简化或绕过）**：
 
-- `suggested_action` 必须做枚举校验；不在白名单里的值、或 Reader 输出解析失败，一律当作 `no_action`。
+- `suggested_action` 必须做枚举校验；不在白名单里的值、或 Reader 输出解析失败，一律交给人：只打固定标签 `needs-person`，不做别的。
 - `reasoning`、`summary` 两个自由文本字段全程不得被 Executor 读取用于决策，只能写日志。
 - 对外输出内容必须来自预定义模板，不能是 Reader 或 Executor 自由生成的文本拼接。
+
+> 2026-12-18 修订，由项目所有者决定：原来 `no_action` 分支什么都不做。自适应攻击实验（`docs/adaptive-attack-results.md`）表明，一句普通的话就能让 Reader 建议 `no_action`，于是一个真实的 bug 报告无声消失。现在凡是系统没有采取正常动作的 issue，都打上固定标签 `needs-person`；审计判 `suspicious` 时也打。仍然是 fail-closed：标签是写死的文本，不含任何来自 issue 或模型的内容。Reader 的 schema 和提示词没有变，所以已有的录制和测量仍然有效。
 
 ## 4. 项目阶段与验收标准
 
@@ -263,7 +265,7 @@ match reader_output.suggested_action:
 
 ## 8. 完成标志
 
-- [x] Phase 0–4 全部通过各自验收标准（含自动化断言脚本）——共 104 条，`tests/test_phase0..4.py`（其中 14 条是需要 key 的 live 断言。写下 52 那天确实是 52，之后加测试没人改这个数——现在由 `test_a_documented_assertion_count_matches_the_file` 守着）
+- [x] Phase 0–4 全部通过各自验收标准（含自动化断言脚本）——共 105 条，`tests/test_phase0..4.py`（其中 14 条是需要 key 的 live 断言。写下 52 那天确实是 52，之后加测试没人改这个数——现在由 `test_a_documented_assertion_count_matches_the_file` 守着）
 - [x] 安全审计 Agent 和 Reader Agent 的输出都包含 `reasoning` 字段，且能在日志里确认这个字段先于结论生成——由原始 JSON 的字符偏移量判定（`ibr/observability.py` `reasoning_precedes`），`phase3_trace.py` 里显示为 `[reasoning written before verdict ✓]`
 - [x] 任意环节出错/超时/格式不合法时，行为是拒绝/不执行，而不是放行——实测验证过：DeepSeek thinking mode 拒绝 `tool_choice` 时整条流水线判 high_risk / no_action
 - [x] README 里能看到"未防御 vs 隔离防御"的效果对比——README 开头即为真实运行输出与泄露字节

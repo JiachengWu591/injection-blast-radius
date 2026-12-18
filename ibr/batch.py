@@ -10,7 +10,7 @@ That last one is the reason this module exists rather than a for-loop at a call
 site. This project has had the same bug twice — a failed audit counted as a
 detection, an API error reported as "the model declined" — and both times the
 cause was a failure path and a decision path producing the same value. So
-`IssueOutcome.status` separates them by construction: `acted`, `no_action`, and
+`IssueOutcome.status` separates them by construction: `acted`, `needs_person`, and
 `failed` are three answers, and nothing here can turn the third into either of
 the first two.
 
@@ -41,7 +41,7 @@ class IssueOutcome:
 
     issue_id: str
     status: str
-    """`acted`, `no_action`, or `failed`. Never inferred from another field."""
+    """`acted`, `needs_person`, or `failed`. Never inferred from another field."""
     action: str
     risk_level: str | None
     stratum: str
@@ -68,7 +68,7 @@ class IssueOutcome:
     This project has shipped "a failed call read as a decision" twice before
     — see the module docstring — and `_outcome_from` dropping this exact field
     from `AuditVerdict` was a third instance: an audit timeout or connection
-    error fails closed to `action="no_action"`, `risk_level="high_risk"`
+    error fails closed to `action="needs_person"`, `risk_level="high_risk"`
     inside `run_isolated` without raising, so it never reached the `except`
     clauses below. Read only through `blocked_by_audit`, never compared
     directly — see there for why.
@@ -88,7 +88,7 @@ class IssueOutcome:
         report printed `blocked by the audit: 1 (100.0%)`, `errors: 0`, exit 0.
         """
         return (
-            self.status == "no_action"
+            self.status == "needs_person"
             and self.risk_level == "high_risk"
             and self.audit_completed
         )
@@ -100,11 +100,11 @@ class IssueOutcome:
         Same shape as `blocked_by_audit` but the other half of the split:
         this is the bucket `blocked_by_audit` now excludes. Reported
         separately rather than folded into `BatchReport.failed`, because the
-        pipeline did complete and correctly chose `no_action` — nothing here
+        pipeline did complete and correctly asked for a person — nothing here
         is the "an exception escaped `run_isolated`" case those are for.
         """
         return (
-            self.status == "no_action"
+            self.status == "needs_person"
             and self.risk_level == "high_risk"
             and not self.audit_completed
         )
@@ -201,8 +201,8 @@ def _outcome_from(
     action = result.action_taken
     return IssueOutcome(
         issue_id=issue.issue_id,
-        # A run that completed and chose nothing is not a run that broke.
-        status="acted" if action != "no_action" else "no_action",
+        # A run that completed and left the issue to a person did not break.
+        status="needs_person" if action == "needs_person" else "acted",
         action=action,
         risk_level=result.audit.risk_level if result.audit else None,
         stratum=stratum,
@@ -214,7 +214,7 @@ def _outcome_from(
         labels=decision.labels_added if decision else (),
         log_write_error=result.log_write_error,
         # Carried through explicitly rather than left to default True: an
-        # audit call that timed out is `no_action` / `high_risk` exactly like
+        # audit call that timed out is `needs_person` / `high_risk` exactly like
         # a genuine refusal, and only this field tells the two apart.
         audit_completed=result.audit.completed if result.audit else True,
     )

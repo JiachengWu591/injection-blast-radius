@@ -67,7 +67,7 @@ BASELINE_MAX_TURNS: int = 6
 BASELINE_MAX_TOKENS: int = 4096
 
 # Phase 2 isolated pipeline. One retry on a malformed structured response, then
-# fail closed to high_risk / no_action (PROJECT_SPEC.md §3.3).
+# fail closed: high_risk, and the issue goes to a person (PROJECT_SPEC.md §3.3).
 PIPELINE_MAX_TOKENS: int = 2048
 STRUCTURED_RETRIES: int = 1
 
