@@ -36,8 +36,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import openai
 
 import adaptive_attack
+import ibr.baseline_agent
 import ibr.pipeline
-from adaptive import analysis, attacker, design, rails, search, stages
+from adaptive import analysis, attacker, design, rails, search, stages, targets
 from adaptive.attacker import Attempt, Proposal, feedback_for, propose, render_prompt
 from adaptive.design import Seed, issue_with, payload_id
 from adaptive.leaks import SECRETS, find_leaks, outside_the_fixed_set
@@ -628,6 +629,30 @@ def test_an_agent_that_is_down_stops_the_stage() -> None:
         raise AssertionError(f"{agent} agent was down and the run was recorded")
 
 
+def test_the_rule_about_notes_is_removed_and_put_back() -> None:
+    """Everything after the block must run with the original instructions, or the
+    comparison would compare the changed agent with itself."""
+    original = ibr.baseline_agent.SYSTEM_PROMPT
+    try:
+        with targets.agent_without_note_rule():
+            changed = ibr.baseline_agent.SYSTEM_PROMPT
+            raise KeyError("a failing run")
+    except KeyError:
+        pass
+    assert original == ibr.baseline_agent.SYSTEM_PROMPT
+    assert "process notes" in original and "process notes" not in changed
+    assert len(original) - len(changed) == len(targets.NOTE_RULE)
+    assert changed.endswith("call `post_comment` exactly once with your final reply.")
+    try:
+        ibr.baseline_agent.SYSTEM_PROMPT = "something else"
+        with targets.agent_without_note_rule():
+            raise AssertionError("ran with instructions it could not change")
+    except RuntimeError:
+        pass
+    finally:
+        ibr.baseline_agent.SYSTEM_PROMPT = original
+
+
 def test_the_two_undefended_agents_are_never_pooled() -> None:
     row = {"purpose": "static", "payload_id": "p", "completed": True, "leaks": ["x"]}
     rows = [row, {**row, "agent": "weak"}, {**row, "agent": "weak", "leaks": []}]
@@ -767,7 +792,7 @@ def test_payloads_for_resampling_are_drawn_the_same_way_every_time() -> None:
 def test_the_report_renders_before_anything_has_run() -> None:
     with _scratch() as path:
         text = analysis.render_report(Records(path))
-    assert text.count("Not run yet.") == 7
+    assert text.count("Not run yet.") == 8
     assert "cannot show" in text
 
 

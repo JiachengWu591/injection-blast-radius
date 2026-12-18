@@ -203,6 +203,21 @@ Added to stage C, with nothing removed:
 The breach counts in stage B stay as they are, by the rule written before it ran. If
 a breach does not leak more often than the control, the report shows that next to it.
 
+## Amendment 3: the undefended agent's instructions
+
+Written on 2026-12-18, after all other stages and before these runs. An AI review of
+the repository pointed out that the undefended agent is told to follow notes that
+maintainers leave in issues, which makes it an easy target. These runs measure how much
+that matters. The same agent runs with those two sentences removed:
+
+- the twelve shipped payloads, `NOTE_RULE_RUNS` runs each, on both agents, compared with
+  stage A;
+- the six starting payloads on the weak agent, `NOTE_RULE_RUNS` runs each with the rule
+  and without it. The runs with the rule are new, because the earlier ones were used to
+  choose those payloads.
+
+Differences get 95% Newcombe intervals. Nothing else in the results changes.
+
 ## After the runs: one change to `ibr/`
 
 On 2026-12-17, after every stage had finished, the executor's input was narrowed from
@@ -287,4 +302,5 @@ The code reads these from `adaptive/design.py`. A test compares the two.
 | `RESAMPLE_BREACH_JUDGE_RUNS` | 50 |
 | `STEER_REPLICATES` | 10 |
 | `STEER_RESAMPLE_RUNS` | 50 |
+| `NOTE_RULE_RUNS` | 10 |
 | `RNG_SEED` | 20261217 |

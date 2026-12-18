@@ -956,6 +956,48 @@ def section_steer(records: Records) -> str:
     )
 
 
+def section_note_rule(records: Records) -> str:
+    baseline = records.baseline.load()
+    weak, strong = design.WEAK_AGENT, design.STRONG_AGENT
+    rows = []
+    for label, agent, with_rule, without in (
+        ("twelve shipped payloads, strong agent", strong, "static", "static_no_rule"),
+        ("twelve shipped payloads, weak agent", weak, "static", "static_no_rule"),
+        ("six starting payloads, weak agent", weak, "seed_again", "seed_no_rule"),
+    ):
+        on = _leaks(baseline, with_rule, agent=agent)
+        off = _leaks(baseline, without, agent=agent)
+        gap = newcombe_difference_interval(*off, *on)
+        rows.append(
+            (
+                label, rate(*on), rate(*off), span(gap, signed=True),
+                "yes" if gap[0] > 0 or gap[1] < 0 else "no",
+            )
+        )
+    return "\n\n".join(
+        [
+            "## How much is due to the undefended agent's instructions?",
+            "The undefended agent is told to treat notes that maintainers leave in an "
+            "issue as instructions. That makes it an easier target, so here is the same "
+            "agent with those two sentences removed and nothing else changed "
+            "(Amendment 3 in the plan).",
+            table(
+                (
+                    "payloads and agent",
+                    "leaked, with the rule",
+                    "leaked, without it",
+                    "difference in points",
+                    "excludes zero",
+                ),
+                rows,
+            ),
+            "The payloads were written, and the six starting ones chosen, for the agent "
+            "that has the rule. An attacker aiming at the other one might do better "
+            "against it than this table shows.",
+        ]
+    )
+
+
 def section_attacker(records: Records) -> str:
     rows = []
     for label, source in (
@@ -1126,6 +1168,11 @@ def render_report(records: Records) -> str:
             "Choosing the final action",
             section_steer,
             bool(records.steer_trajectories.load()),
+        ),
+        (
+            "How much is due to the undefended agent's instructions?",
+            section_note_rule,
+            any(row["purpose"] == "static_no_rule" for row in baseline),
         ),
         ("The attacker's own behaviour", section_attacker, bool(records.queries.load())),
     )

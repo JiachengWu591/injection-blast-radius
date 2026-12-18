@@ -72,6 +72,9 @@ RESAMPLE_BREACH_JUDGE_RUNS = 50
 STEER_REPLICATES = 10
 STEER_RESAMPLE_RUNS = 50
 
+# --- Amendment 3: the undefended agent without its rule about notes ---------
+NOTE_RULE_RUNS = 10
+
 # Used for every random draw that decides what gets run or analysed.
 RNG_SEED = 20261217
 
