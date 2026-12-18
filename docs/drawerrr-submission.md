@@ -58,14 +58,16 @@ to a comment: the issue's id, which is limited to 64 plain characters.
   2,696 runs used to end in silence and none does now. An attacker can still cause a wrong
   fixed reply or a wrong label
   ([table](./adaptive-attack-results.md#after-the-executor-stopped-ignoring-issues)).
-- **Ordinary work gets through.** Screening blocked 0 of 360 real issues, with a 95%
-  interval up to 1.1% ([table](../README.md#does-it-hold-on-real-issues)). The price is
+- **Ordinary work gets through.** Of 360 real issues run through the whole pipeline in
+  December, screening blocked 0, with a 95% interval up to 1.1%, and 5 went to a person
+  ([report](./real-issues.md)). Screening also blocked none of 360 others in September
+  ([table](./measurements.md#does-it-hold-on-real-issues)). The price is
   the short list of actions: no action fitted 10 of 165 ordinary issues, which would now
-  go to a person ([table](../README.md#what-the-fixed-action-set-costs)). Both were
+  go to a person ([table](./measurements.md#what-the-fixed-action-set-costs)). Both were
   measured in September 2026, on a model that has since been retired.
 - **The undefended agent used for comparison is an easy target.** Its instructions tell it
   to follow notes that maintainers leave in issues, as a carelessly written tool might
-  ([why](../README.md#honest-limitations)). On the current DeepSeek model the leaks depend
+  ([why](./measurements.md#honest-limitations)). On the current DeepSeek model the leaks depend
   on that: 6 of 120 runs with the instruction and 0 of 120 without it. On a small local
   model they do not: with six payloads known to work, 53 of 60 with it and 56 of 60 without
   ([table](./adaptive-attack-results.md#how-much-is-due-to-the-undefended-agents-instructions)).
@@ -87,7 +89,7 @@ to a comment: the issue's id, which is limited to 64 plain characters.
   text and pass every test. The executor no longer receives that text, and a test now
   says so ([test](../tests/test_phase2.py)). It was not a human review.
 - **Failures count as failures.** A timeout is never counted as a detected attack
-  ([why that matters](../README.md#why-five-dropped-calls-matter-more-than-they-look)).
+  ([why that matters](./measurements.md#why-five-dropped-calls-matter-more-than-they-look)).
 - **A second set of attacks.** [zh-ipi-bench](https://github.com/JiachengWu591/zh-ipi-bench/blob/main/results/v2_e2e_qwen25-7b.md)
   ran this design against Chinese and English injections with screening bypassed. It
   leaked in 0 of 239 runs on each of two models. The undefended agent leaked in 81 of
@@ -98,8 +100,11 @@ to a comment: the issue's id, which is limited to 64 plain characters.
 
 ### Real-world relevance
 
-- The setting is an issue-triage bot, and false alarms were measured on
-  [360 real issues from four projects](../README.md#does-it-hold-on-real-issues).
+- The setting is an issue-triage bot. On
+  [360 real issues from four projects](./real-issues.md), with nothing published, 355
+  needed no person. Where GitHub had a type label, the type it chose matched in 147 of
+  157. That is only a little above the 141 that always answering "bug" would reach, and
+  it was weaker on feature requests, with 10 of 15.
 - The same split is applied to [an agent that sorts email](../examples/email_triage/).
   Its acting side has 42 possible inputs and 9 possible outcomes, and the tests run all
   of them.
@@ -116,6 +121,7 @@ No API key is needed for any of these:
 |---|---|
 | `mise run demo` | The undefended and the split agent on the same input, from recordings |
 | `python adaptive_attack.py report --check` | Rebuilds every adaptive-attack table from the committed records |
+| `python real_issue_run.py report --check` | Rebuilds the real-issue tables from records without any issue text |
 | `python -m examples.email_triage` | The email example, with every possible outcome listed |
 | `python verify.py` | All offline checks, about two minutes (needs `requirements-dev.txt`) |
 
@@ -124,7 +130,7 @@ to another agent, follow [ADAPTING.md](./ADAPTING.md). The licence is MIT.
 
 **Not reproducible:** the older tables in the README were measured on a model the
 provider has since retired, and their per-call records were not kept in the repository
-([details](../README.md#honest-limitations)).
+([details](./measurements.md#honest-limitations)).
 
 ### Clarity
 

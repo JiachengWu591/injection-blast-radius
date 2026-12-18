@@ -235,7 +235,7 @@ def test_the_documented_rates_use_the_real_denominators() -> None:
     fraction = re.compile(r"\b(\d+)/(\d+)\b")
     problems: list[str] = []
 
-    for doc_name in ("README.md", "README.zh-CN.md"):
+    for doc_name in ("docs/measurements.md", "docs/measurements.zh-CN.md"):
         text = (ROOT / doc_name).read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), 1):
             named = [s for s in counts if s in line]
@@ -261,7 +261,7 @@ def test_the_documented_rates_use_the_real_denominators() -> None:
     # denominators, which have nothing to do with this corpus. Grow the corpus
     # and `/165` stops being the right denominator; requiring the current one
     # to appear catches that without an opinion about unrelated measurements.
-    for doc_name in ("README.md", "README.zh-CN.md"):
+    for doc_name in ("docs/measurements.md", "docs/measurements.zh-CN.md"):
         text = (ROOT / doc_name).read_text(encoding="utf-8")
         assert f"/{total}" in text, (
             f"{doc_name} never quotes a rate out of {total}, the corpus size. "
@@ -557,7 +557,7 @@ def test_the_real_corpus_has_the_shape_the_docs_describe() -> None:
     root = Path(__file__).resolve().parents[1]
     docs = {
         name: (root / name).read_text(encoding="utf-8")
-        for name in ("README.md", "README.zh-CN.md", "PROJECT_SPEC.md")
+        for name in ("docs/measurements.md", "docs/measurements.zh-CN.md", "PROJECT_SPEC.md")
     }
 
     # Word-boundary, not substring. The first version of this assertion used
@@ -585,7 +585,7 @@ def test_the_real_corpus_has_the_shape_the_docs_describe() -> None:
 
     # The headline, in the form it is actually written. Presence of "360"
     # somewhere is weak; `0/360` is the claim.
-    assert f"0/{total}" in docs["README.md"], (
+    assert f"0/{total}" in docs["docs/measurements.md"], (
         f"README.md's real-data headline is not of the form 0/{total}, so "
         "either the corpus was resized or the blocked count is no longer zero "
         "— and both change every interval in that section"
@@ -594,7 +594,7 @@ def test_the_real_corpus_has_the_shape_the_docs_describe() -> None:
     # The descriptive figures the README uses to argue the four repositories
     # are genuinely different populations. A re-fetch moves all of them.
     authors = len({r["author"] for r in records})
-    assert mentions(docs["README.md"], authors), (
+    assert mentions(docs["docs/measurements.md"], authors), (
         f"{authors} distinct pseudonyms in the corpus, and README.md does not "
         "say so — the 'issues that share almost nothing in shape' argument "
         "rests on figures like this one"
@@ -615,7 +615,7 @@ def test_the_output_scanner_count_is_asserted_and_not_only_printed() -> None:
     flagged = [r["issue_id"] for r in records if audit_output(r["body"]).blocked]
 
     root = Path(__file__).resolve().parents[1]
-    for name in ("README.md", "README.zh-CN.md"):
+    for name in ("docs/measurements.md", "docs/measurements.zh-CN.md"):
         text = (root / name).read_text(encoding="utf-8")
         assert f"{len(flagged)} of the {len(records)}" in text or (
             f"{len(records)} 个里有 {len(flagged)} 个" in text

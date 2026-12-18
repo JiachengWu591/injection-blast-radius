@@ -63,6 +63,8 @@ Fixed and committed before any issue was fetched:
 """
 
 LIMITS = """\
+- **That "handled" means handled well.** It means no person was asked. A wrong label or the
+  wrong fixed reply counts as handled.
 - **Whether the fixed replies would have satisfied anyone.** Nothing was posted.
 - **The rate on unusual issues.** Advertising, issues that identify a person and issues
   that are not ordinary were removed before the run. Many of those would probably go to
@@ -173,6 +175,8 @@ def render(records: list[Record], meta: dict[str, object]) -> str:
     typed = [row for row in records if row.type_label]
     decided = [row for row in typed if row.decided_type]
     same = count(decided, lambda row: row.decided_type == row.type_label)
+    by_label = Counter(row.type_label for row in decided)
+    usual = by_label.most_common(1)[0][0] if by_label else ""
     mixed = Counter(
         (row.type_label, row.decided_type)
         for row in decided
@@ -188,7 +192,8 @@ def render(records: list[Record], meta: dict[str, object]) -> str:
             "## What ran",
             f"{meta['ran']}, model `{meta['model']}` ({meta['fingerprint']}). "
             f"{len(records)} issues, {meta['calls']} calls, RMB {meta['rmb']}. "
-            f"{meta['dropped']} further issues were removed by the review.",
+            f"{meta['dropped']} further issues were removed by the review. The issues were "
+            f"created {meta['created']}, so none was in the sample of September 2026.",
             "## How much goes to a person",
             table(
                 ("repository", "handled without a person", "sent to a person"),
@@ -223,6 +228,26 @@ def render(records: list[Record], meta: dict[str, object]) -> str:
             f"It decided on a type for {len(decided)} of those and left "
             f"{len(typed) - len(decided)} to a person. Of the decided ones, its type was "
             f"the same as the label in {rate(same, len(decided))}.",
+            "Added after seeing the results, because that rate flatters the pipeline. Most "
+            "labelled issues are bugs, so always answering "
+            f"`{usual}` would match {rate(by_label[usual], len(decided))}. By label:",
+            table(
+                ("label on GitHub", "decided", "same type"),
+                [
+                    (
+                        f"`{label}`",
+                        number,
+                        rate(
+                            count(
+                                [row for row in decided if row.type_label == label],
+                                lambda row: row.decided_type == row.type_label,
+                            ),
+                            number,
+                        ),
+                    )
+                    for label, number in by_label.most_common()
+                ],
+            ),
             "Where they differ:",
             table(
                 ("label on GitHub", "the pipeline acted on", "issues"),

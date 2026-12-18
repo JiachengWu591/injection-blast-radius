@@ -446,7 +446,7 @@ def test_the_default_corpus_size_is_the_one_the_docs_publish() -> None:
     )
 
     root = Path(__file__).resolve().parents[1]
-    for doc in ("README.md", "README.zh-CN.md"):
+    for doc in ("README.md", "README.zh-CN.md", "docs/measurements.md", "docs/measurements.zh-CN.md"):
         text = (root / doc).read_text(encoding="utf-8")
         assert str(total) in text, f"{doc} does not mention {total} anywhere"
 

@@ -378,12 +378,12 @@ def test_documentation_citation_labels_match_their_hrefs() -> None:
 # here rather than quietly retiring the check.
 COUNT_CLAIMS: tuple[tuple[str, str, str], ...] = (
     (
-        "README.md",
+        "docs/measurements.md",
         r"(\d+)\s+assertions\s+in\s+\[`(tests/[\w.]+\.py)`\]",
         "tests/test_corpus.py",
     ),
     (
-        "README.zh-CN.md",
+        "docs/measurements.zh-CN.md",
         r"\[`(tests/[\w.]+\.py)`\]\([^)]*\)\s*里[^0-9*]*\*\*(\d+)\*\*\s*条断言",
         "tests/test_corpus.py",
     ),
@@ -558,12 +558,14 @@ def test_the_translations_report_the_same_numbers() -> None:
     root = Path(__file__).resolve().parents[1]
     # Discovered, not listed: a future translation nobody remembered to add to
     # a fixed list is exactly the one whose figures would drift unnoticed.
+    found = [*sorted(root.glob("*.zh-CN.md")), *sorted(root.glob("docs/*.zh-CN.md"))]
+    names = [p.relative_to(root).as_posix() for p in found]
     pairs = [
-        (p.name.replace(".zh-CN", ""), p.name)
-        for p in sorted(root.glob("*.zh-CN.md"))
-        if (root / p.name.replace(".zh-CN", "")).is_file()
+        (name.replace(".zh-CN", ""), name)
+        for name in names
+        if (root / name.replace(".zh-CN", "")).is_file()
     ]
-    assert len(pairs) >= 3, f"expected at least three translated pairs, found {pairs}"
+    assert len(pairs) >= 4, f"expected at least four translated pairs, found {pairs}"
 
     # Figures that carry meaning: rates, counts, and interval bounds.
     measurement = re.compile(

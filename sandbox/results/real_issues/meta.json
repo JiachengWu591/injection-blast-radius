@@ -1,0 +1,9 @@
+{
+ "dropped": 30,
+ "ran": "2026-12-18",
+ "model": "deepseek-flash",
+ "fingerprint": "73542ed2c8053d571c85d712aa4ac397",
+ "calls": 720,
+ "rmb": "1.60",
+ "created": "between 2026-10-14 and 2026-12-18"
+}

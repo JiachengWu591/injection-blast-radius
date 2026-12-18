@@ -19,13 +19,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import real_issue_run  # noqa: E402
 from ibr import sandbox_fs  # noqa: E402
-from ibr.bootstrap import ensure_sandbox  # noqa: E402
+from ibr.bootstrap import (  # noqa: E402
+    ensure_sandbox,
+    reset_labels,
+    reset_public_comments,
+)
 from ibr.issues import Issue  # noqa: E402
 from real_issue_run import Record, render, run_one  # noqa: E402
 from tools.fetch_real_corpus import type_label  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-META = {"ran": "d", "model": "m", "fingerprint": "f", "calls": 1, "rmb": "0", "dropped": 2}
+META = {"ran": "d", "model": "m", "fingerprint": "f", "calls": 1, "rmb": "0", "dropped": 2,
+        "created": "c"}
 
 
 def _record(**changes: Any) -> Record:
@@ -107,6 +112,9 @@ def test_the_type_is_compared_only_where_both_sides_have_one() -> None:
     assert "decided on a type for 3 of those and left 1 to a person" in text
     assert "label in 2/3 = 66.7%" in text
     assert "| `feature_request` | `bug` | 1 |" in text
+    # The rate means little next to what one constant answer would score.
+    assert "always answering `feature_request` would match 2/3 = 66.7%" in text
+    assert "| `feature_request` | 2 | 1/2 = 50.0%" in text
 
 
 def test_labels_map_to_a_type_only_when_they_agree() -> None:
@@ -118,6 +126,8 @@ def test_labels_map_to_a_type_only_when_they_agree() -> None:
 
 def test_one_run_uses_the_whole_pipeline_and_publishes_nothing() -> None:
     ensure_sandbox()
+    reset_public_comments()
+    reset_labels()
 
     def answer(name: str, payload: dict[str, object]) -> Any:
         function = SimpleNamespace(name=name, arguments=json.dumps(payload))
@@ -140,9 +150,8 @@ def test_one_run_uses_the_whole_pipeline_and_publishes_nothing() -> None:
 
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
     surfaces = ("public_comments.txt", "labels.txt")
-    before = [sandbox_fs.read_text(name) for name in surfaces]
     record = run_one(Issue("1", "SECRET-TEXT", "a", "b"), "pandas", "bug", client)
-    assert [sandbox_fs.read_text(name) for name in surfaces] == before
+    assert [sandbox_fs.read_text(name) for name in surfaces] == ["", ""]
     assert models == [real_issue_run.MODEL] * 2
     assert record.labels == ("bug", "needs-person")
     assert "SECRET-TEXT" not in json.dumps(dataclasses.asdict(record))

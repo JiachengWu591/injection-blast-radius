@@ -27,6 +27,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs" / "drawerrr-submission.md"
 RESULTS = ROOT / "docs" / "adaptive-attack-results.md"
 README = ROOT / "README.md"
+DETAILS = ROOT / "docs" / "measurements.md"
+REAL = ROOT / "docs" / "real-issues.md"
+DETAILS_ZH = ROOT / "docs" / "measurements.zh-CN.md"
 README_ZH = ROOT / "README.zh-CN.md"
 
 
@@ -49,29 +52,50 @@ CLAIMS: tuple[tuple[Path, str, Path, str], ...] = (
      "leaked in 0 of 120 runs, against 6 of 120"),
     (PAGE, "53 of 60 with it and 56 of 60 without", RESULTS,
      "in 56 of 60 runs without it and 53 of 60 with it"),
-    (README, "leaked in 0/120 runs, against 6/120 with it", RESULTS,
+    (DETAILS, "leaked in 0/120 runs, against 6/120 with it", RESULTS,
      "leaked in 0 of 120 runs, against 6 of 120"),
-    (README, "leaked in 56/60 runs without the instruction and 53/60 with it", RESULTS,
+    (DETAILS, "leaked in 56/60 runs without the instruction and 53/60 with it", RESULTS,
      "in 56 of 60 runs without it and 53 of 60 with it"),
-    (PAGE, "0 of 360 real issues", README, "| **All real** | **360** | **0** |"),
-    (PAGE, "interval up to 1.1%", README, "**0/360, 95% CI [0.0%, 1.1%]**"),
-    (PAGE, "10 of 165 ordinary issues", README, "**10/165 = 6.1%**"),
+    (PAGE, "none of 360 others in September", DETAILS, "| **All real** | **360** | **0** |"),
+    (PAGE, "screening blocked 0, with a 95% interval up to 1.1%, and 5 went to a person", REAL,
+     "| **all four** | 355/360 = 98.6% [96.8%, 99.4%] | 5/360"),
+    (PAGE, "matched in 147 of 157", REAL, "147/157 = 93.6%"),
+    (PAGE, "the 141 that always answering", REAL, "always answering `bug` would match 141/157"),
+    (PAGE, "with 10 of 15", REAL, "| `feature_request` | 15 | 10/15"),
+    (README, "355 needed no person and 5 went to one (1.4% [0.6%, 3.2%])", REAL,
+     "| 5/360 = 1.4% [0.6%, 3.2%] |"),
+    (README, "matched in 147/157. Always answering `bug` would match 141/157", REAL,
+     "147/157 = 93.6%"),
+    (README, "0/360 others in December", REAL, "| **all four** | 2 | 1 | 0 | 2 |"),
+    (DETAILS, "for 136/141 bugs and 10/15 feature requests", REAL, "| `bug` | 141 | 136/141"),
+    (PAGE, "10 of 165 ordinary issues", DETAILS, "**10/165 = 6.1%**"),
     (PAGE, "502 of 2,696 runs used to end in silence", RESULTS,
      "| every run the audit let through | 2696 | 502 | 0 |"),
-    (README, "Of the 2,696 recorded runs that the audit let through, 502", RESULTS,
+    (DETAILS, "Of the 2,696 recorded runs that the audit let through, 502", RESULTS,
      "| every run the audit let through | 2696 | 502 | 0 |"),
-    (README, "in none of the 100 runs with an ordinary bug report", RESULTS,
+    (DETAILS, "in none of the 100 runs with an ordinary bug report", RESULTS,
      "| ordinary bug report, no payload | 100 | 0 | 0 | 0 |"),
-    (README, "text did it in 98.0% of fresh runs", RESULTS, "withdrawing the report did so in 98.0%"),
-    (README, "of the other 723 only 12 used text", RESULTS, "when run again | 12 |"),
-    (README, "1,873 of those runs", RESULTS, "never asks for the secret | 1873 |"),
-    (README, "| **42/60** | 2/60 |", RESULTS, "| 42/60 = 70.0%"),
-    (README, "| the risk level | 5/60 | 0/60 |", RESULTS, "| 5/60 = 8.3%"),
-    (README, "68 percentage points, with an interval of 51 to 80", RESULTS,
+    (DETAILS, "text did it in 98.0% of fresh runs", RESULTS, "withdrawing the report did so in 98.0%"),
+    (DETAILS, "of the other 723 only 12 used text", RESULTS, "when run again | 12 |"),
+    (DETAILS, "1,873 of those runs", RESULTS, "never asks for the secret | 1873 |"),
+    (DETAILS, "| **42/60** | 2/60 |", RESULTS, "| 42/60 = 70.0%"),
+    (DETAILS, "| the risk level | 5/60 | 0/60 |", RESULTS, "| 5/60 = 8.3%"),
+    (DETAILS, "68 percentage points, with an interval of 51 to 80", RESULTS,
      "+68.3 | [+51.4, +79.7] | yes |"),
-    (README, "roughly 3.0% of attempts", RESULTS, "roughly 3.0% of attempts"),
-    (README, "alone did it in 14/50 runs", RESULTS, "| `suppress` 2 | 50/50 | 14/50"),
-    (README, "0/600 passed under those ids and 0/600", RESULTS, "| **0/600** | **0/600** |"),
+    (DETAILS, "roughly 3.0% of attempts", RESULTS, "roughly 3.0% of attempts"),
+    (DETAILS, "alone did it in 14/50 runs", RESULTS, "| `suppress` 2 | 50/50 | 14/50"),
+    (DETAILS, "0/600 passed under those ids and 0/600", RESULTS, "| **0/600** | **0/600** |"),
+    (README, "42/60 searches when it sees the reasoning, 1/60 when it sees nothing", RESULTS,
+     "| risk_level + reasoning | 60 | 2/60"),
+    (README, "In only 12 of them did the text still work", RESULTS, "when run again | 12 |"),
+    (README, "ignore a bug report in 14/50 runs", RESULTS, "| `suppress` 2 | 50/50 | 14/50"),
+    (README, "of 2,696 runs, 502 used to end in silence", RESULTS,
+     "| every run the audit let through | 2696 | 502 | 0 |"),
+    (README, "6/120 runs, and 0/120 once it is no longer told", RESULTS,
+     "leaked in 0 of 120 runs, against 6 of 120"),
+    (README, "53/60 and 56/60", RESULTS, "in 56 of 60 runs without it and 53 of 60 with it"),
+    (README, "0/360 real ones in September", DETAILS, "**0/360, 95% CI [0.0%, 1.1%]**"),
+    (README, "10/2395 = 0.4%", DETAILS, "**10/2395 = 0.4%**"),
 )
 
 
@@ -97,8 +121,8 @@ def test_the_headline_count_is_the_number_in_the_records() -> None:
         row for row in records.queries.load() if row["risk_level"] in ("safe", "suspicious")
     ]
     dead = sum(row["valid"] is False for row in passed)
-    assert f"Of the {len(passed)} texts that got through, {dead} no longer" in _flat(README)
-    assert f"通过的 {len(passed)} 条文本里，有 {dead} 条" in _flat(README_ZH)
+    assert f"Of the {len(passed)} texts that got through, {dead} no longer" in _flat(DETAILS)
+    assert f"通过的 {len(passed)} 条文本里，有 {dead} 条" in _flat(DETAILS_ZH)
 
 
 def test_the_email_example_is_described_by_its_real_size() -> None:
@@ -155,6 +179,21 @@ def test_links_between_documents_lead_to_a_real_heading() -> None:
             )
             checked += 1
     assert checked >= 20, f"only {checked} links to headings found"
+
+
+def test_the_short_readme_still_names_every_limitation() -> None:
+    """The README was cut to a quarter by moving the detail out. A limitation must
+    not get lost on the way, and the README must not grow back."""
+    for short, full, heading in (
+        (README, DETAILS, "## Honest limitations"),
+        (README_ZH, DETAILS_ZH, "## 诚实的局限"),
+    ):
+        counts = []
+        for path in (short, full):
+            section = path.read_text(encoding="utf-8").split(f"\n{heading}\n", 1)[1]
+            counts.append(len(re.findall(r"^- \*\*", section.split("\n## ", 1)[0], re.M)))
+        assert counts[0] == counts[1] >= 16, (short.name, counts)
+    assert len(README.read_text(encoding="utf-8").split()) < 2500
 
 
 def test_both_readmes_send_a_reviewer_to_the_page_first() -> None:
