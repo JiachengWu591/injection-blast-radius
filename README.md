@@ -133,7 +133,7 @@ that call tools with free arguments. This design does not cover those.
 | Does the screening block ordinary issues? | 0/360 real ones in September † and 0/360 others in December, each 95% CI [0.0%, 1.1%] | [details](./docs/measurements.md#does-it-hold-on-real-issues) |
 | How often does it miss a fixed attack? | 10/2395 = 0.4% † | [details](./docs/measurements.md#how-often-does-the-audit-actually-miss) |
 | How much does an undefended agent leak? | On the current DeepSeek model 6/120 runs, and 0/120 once it is no longer told to follow notes in issues. On a small local model, with payloads known to work, 53/60 and 56/60. | [report](./docs/adaptive-attack-results.md#how-much-is-due-to-the-undefended-agents-instructions) |
-| Does it hold on someone else's attacks? | [zh-ipi-bench](https://github.com/JiachengWu591/zh-ipi-bench), by the same author: 0/239 on each of two models with screening bypassed. Undefended, 81/717 on a weak model and 14/717 (2.0%) on a strong one. | [its results](https://github.com/JiachengWu591/zh-ipi-bench/tree/main/results) |
+| Does it hold on a second set of attacks? | [zh-ipi-bench](https://github.com/JiachengWu591/zh-ipi-bench), by the same author: 0/239 on each of two models with screening bypassed. Undefended, 81/717 on a weak model and 14/717 (2.0%) on a strong one. | [its results](https://github.com/JiachengWu591/zh-ipi-bench/tree/main/results) |
 
 † Measured in August and September 2026 on DeepSeek-V4-Flash, which the provider retired
 on 2026-09-10. The id `deepseek-v4-flash` now reaches a newer model. `mise run demo`
