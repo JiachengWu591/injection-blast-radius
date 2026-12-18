@@ -29,7 +29,7 @@ sandbox/false_positive_rate*.md
 
 # Real issue text: copyright its authors, and de-identification is not complete.
 # The repo publishes tools/fetch_real_corpus.py, never its output. PROJECT_SPEC.md 6.1.
-sandbox/corpus/real.jsonl
+sandbox/corpus/real*.jsonl
 sandbox/attack_matrix.md
 sandbox/audit_variance.md
 sandbox/model_comparison.md
