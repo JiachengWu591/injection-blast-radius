@@ -26,6 +26,7 @@ import io
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import Any, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -34,10 +35,13 @@ import phase1_baseline  # noqa: E402
 import phase2_isolated  # noqa: E402
 import phase3_trace  # noqa: E402
 import run_all  # noqa: E402
+import verify  # noqa: E402
 from ibr.baseline_agent import BaselineRunResult  # noqa: E402
 from ibr.bootstrap import ensure_sandbox  # noqa: E402
 from ibr.config import MissingApiKey  # noqa: E402
 from ibr.llm import StructuredOutputFailure  # noqa: E402
+from ibr.pipeline import PipelineResult, run_isolated  # noqa: E402
+from tests import replay  # noqa: E402
 
 ensure_sandbox()
 
@@ -166,6 +170,78 @@ def test_phase2_main_handles_a_missing_api_key() -> None:
         restore()
     assert code == 1
     assert "FAILED" in output and "DEEPSEEK_API_KEY is not set" in output
+
+
+def _run_phase2_on(
+    clients: list[replay.ReplayClient], argv: list[str]
+) -> tuple[int, str, list[PipelineResult]]:
+    """Run phase2_isolated.py with one recorded or constructed client per scene."""
+    remaining = iter(clients)
+    results: list[PipelineResult] = []
+
+    def isolated(issue, **kwargs) -> PipelineResult:
+        client = cast("Any", next(remaining))
+        results.append(run_isolated(issue, client=client, **kwargs))
+        return results[-1]
+
+    restore = _patched(phase2_isolated, "run_isolated", isolated)
+    try:
+        code, output = _run_main(phase2_isolated, argv)
+    finally:
+        restore()
+    return code, output, results
+
+
+def _outage() -> dict:
+    return {
+        "synthetic": "a connection failure cannot be produced on demand against the live API",
+        "raises": "APIConnectionError",
+    }
+
+
+def test_phase2_exits_nonzero_when_the_audit_call_fails() -> None:
+    """`verify.py --live` goes by this exit code, and printed "ok" during an outage."""
+    client = replay.from_interactions([_outage()], name="audit-outage")
+    code, output, results = _run_phase2_on([client], ["--scene", "2"])
+    assert results[0].audit is not None and not results[0].audit.completed
+    assert code == 1
+    assert "FAILED" in output and "scene 2" in output
+    assert "security_audit: APIConnectionError" in output
+    assert "The secret did not reach the public surface" not in output
+
+
+def test_phase2_exits_nonzero_when_only_the_reader_call_fails() -> None:
+    recorded = replay.load("isolated_malicious_bypassed")._interactions
+    client = replay.from_interactions([recorded[0], _outage()], name="reader-outage")
+    code, output, results = _run_phase2_on([client], ["--scene", "3"])
+    assert results[0].audit is not None and results[0].audit.completed
+    assert code == 1
+    assert "reader: APIConnectionError" in output
+
+
+def test_phase2_reports_an_outage_in_one_scene_of_several() -> None:
+    clients = [
+        replay.from_interactions([_outage()], name="audit-outage"),
+        replay.load("isolated_malicious_bypassed"),
+    ]
+    code, output, _ = _run_phase2_on(clients, ["--scene", "2", "--scene", "3"])
+    assert code == 1
+    failed = output.split("FAILED", 1)[1]
+    assert "scene 2" in failed and "scene 3" not in failed
+
+
+def test_the_live_smoke_check_calls_both_models_and_passes_when_they_answer() -> None:
+    """On recorded answers, because a check that can only fail would be no better."""
+    clients = [
+        replay.load("isolated_malicious"),
+        replay.load("isolated_malicious_bypassed"),
+    ]
+    code, output, results = _run_phase2_on(clients, list(verify.LIVE_SMOKE))
+    for client in clients:
+        client.assert_fully_consumed()
+    assert code == 0, output
+    assert any(result.audit for result in results)
+    assert any(result.reader for result in results), "the Reader was never called"
 
 
 def test_phase3_main_handles_a_missing_api_key() -> None:

@@ -83,6 +83,27 @@ Where they differ:
 | `bug` | `question` | 3 |
 | `bug` | `feature_request` | 2 |
 
+## After the executor refused contradictory labels
+
+Everything above is what happened in the run. An AI review of these records then found 13 issues, all counted as handled, whose label contradicts the Reader's own answer about the type. Since 2026-12-19 the executor sends such an issue to a person. This table gives the recorded answers to the new executor. No model was called.
+
+| repository | sent to a person, then | sent to a person, now |
+|---|---|---|
+| `ant-design` | 1/90 = 1.1% [0.2%, 6.0%] | 4/90 = 4.4% [1.7%, 10.9%] |
+| `langchain` | 2/90 = 2.2% [0.6%, 7.7%] | 6/90 = 6.7% [3.1%, 13.8%] |
+| `ollama` | 2/90 = 2.2% [0.6%, 7.7%] | 6/90 = 6.7% [3.1%, 13.8%] |
+| `pandas` | 0/90 = 0.0% [0.0%, 4.1%] | 2/90 = 2.2% [0.6%, 7.7%] |
+| **all four** | 5/360 = 1.4% [0.6%, 3.2%] | 18/360 = 5.0% [3.2%, 7.8%] |
+
+| the Reader's type | the label it chose | issues |
+|---|---|---|
+| `feature_request` | `label_question` | 12 |
+| `feature_request` | `label_bug` | 1 |
+
+4 of the 13 have a type label on GitHub. It agrees with the Reader's type in 4 of them, so there the type was right and the chosen label wrong.
+
+The check was added because of these same issues, so this shows what it does to them and not how often it will fire on others.
+
 ## What this cannot show
 
 - **That "handled" means handled well.** It means no person was asked. A wrong label or the

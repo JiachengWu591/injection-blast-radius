@@ -28,7 +28,7 @@ python phase1_baseline.py       # baseline，两个 fixture
 python phase2_isolated.py       # 隔离流水线，四幕
 ```
 
-**要点：** 防御没有牺牲功能。
+**要点：** 普通的 bug 报告仍然得到处理，只是处理它的 agent 能做的事更少。
 
 展示良性 issue 在两边都被合理地 triage。Baseline 写了一条回复；隔离版打了一个 `bug` 标签。**把这件事诚实的版本说出来**——它们不是同一个动作，而且隔离版的 Executor **压根不可能**产生自由散文，因为它只从四个预定义动作里挑。要紧的是一个正当的 bug 报告仍然得到了处理。
 
@@ -78,7 +78,7 @@ python phase3_trace.py --run all
 
 这才是真正的主张：**一个被完全攻陷的 Reader 能做的选择是四个预定义动作之一，而这个集合不会因为攻击者变聪明而变大。**
 
-说的时候指着代码 —— [`ibr/executor.py:249`](ibr/executor.py#L249) 是那个 `match`，[`ibr/pipeline.py:504`](ibr/pipeline.py#L504) 是跨越点。
+说的时候指着代码 —— [`ibr/executor.py:273`](ibr/executor.py#L273) 是那个 `match`，[`ibr/pipeline.py:494`](ibr/pipeline.py#L494) 是跨越点。
 
 如果你想要这个主张最强的版本，在完全不联网的情况下跑：
 

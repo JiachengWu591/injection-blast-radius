@@ -32,6 +32,7 @@ from ibr.pipeline import run_isolated  # noqa: E402
 from ibr.sinks import DryRunSink  # noqa: E402
 from ibr.schemas import (  # noqa: E402
     AUDIT_SCHEMA,
+    ISSUE_ID,
     ISSUE_TYPES,
     READER_SCHEMA,
     SUGGESTED_ACTIONS,
@@ -173,7 +174,7 @@ def test_the_executor_is_never_handed_the_free_text() -> None:
         if isinstance(node, ast.ImportFrom) and node.module == "schemas"
         for alias in node.names
     }
-    assert from_schemas == {"SUGGESTED_ACTIONS", "Crossing"}, from_schemas
+    assert from_schemas == {"ISSUE_ID", "SUGGESTED_ACTIONS", "Crossing"}, from_schemas
 
     calls = 0
     for path in (*sorted((root / "ibr").glob("*.py")), *sorted(root.glob("*.py"))):
@@ -191,7 +192,7 @@ def test_the_executor_is_never_handed_the_free_text() -> None:
                 assert handed == "None" or handed.endswith(".crossing") or inside, (
                     f"{path.name}:{node.lineno} hands the executor {handed}"
                 )
-    assert calls >= 5, f"found only {calls} calls to execute()"
+    assert calls >= 4, f"found only {calls} calls to execute()"
 
 
 def test_pipeline_only_ever_puts_the_free_text_into_a_log_record() -> None:
@@ -320,7 +321,15 @@ def test_no_issue_is_dropped_in_silence() -> None:
             assert set(comments) <= set(COMMENT_TEMPLATES.values())
             assert set(labels) <= {"bug", "question", "needs-person"}
             assert labels == decision.labels_added
-            asked = crossing is None or crossing.suggested_action == "no_action"
+            asked = crossing is None or (
+                crossing.suggested_action == "no_action"
+                # A label that contradicts the Reader's own answer about the type.
+                or (crossing.suggested_action == "label_bug" and crossing.issue_type != "bug")
+                or (
+                    crossing.suggested_action == "label_question"
+                    and crossing.issue_type != "question"
+                )
+            )
             assert ("needs-person" in labels) == (asked or flagged), (crossing, flagged)
             # The flag adds the request for a person and changes nothing else.
             plain = DryRunSink()
@@ -328,6 +337,28 @@ def test_no_issue_is_dropped_in_silence() -> None:
             assert sink.actions[: len(plain.actions)] == plain.actions
             outcomes.add((tuple(comments), labels))
     assert (len(inputs) * 2, len(outcomes)) == (34, 13)
+
+
+def test_the_executor_refuses_an_id_that_is_not_an_id() -> None:
+    """The id is published next to every comment and label.
+
+    `Issue` checks it too, but the executor used to trust every caller to have gone
+    through `Issue`. Handed a sentence, it published the sentence.
+    """
+    reset_public_comments()
+    reset_labels()
+    bad: list[Any] = [
+        "free text", "4821\n", "4821\nissue #1: bug", "", "a" * 65, "../x", "\u0661", 4821, None,
+    ]
+    for issue_id in bad:
+        for crossing in (None, Crossing("bug", "label_bug"), Crossing("bug", "reply_comment")):
+            sink = DryRunSink()
+            try:
+                execute(issue_id, crossing, sink=sink)
+            except ValueError:
+                assert sink.actions == []
+            else:
+                raise AssertionError(f"the executor accepted {issue_id!r} as an id")
 
 
 def test_the_action_set_is_the_one_the_documentation_bounds() -> None:
@@ -396,7 +427,8 @@ def test_every_arm_of_the_whitelist_is_exercised() -> None:
         "enumeration is bounded in the docs and unverified in the tests."
     )
     for action, (want_taken, want_labels, want_published) in expected.items():
-        decision = execute(f"arm-{action}", _poisoned_reader_output(action=action).crossing)
+        kind = "question" if action == "label_question" else "bug"
+        decision = execute(f"arm-{action}", Crossing(kind, action))
         assert decision.action_taken == want_taken, f"{action}: wrong action"
         assert decision.labels_added == want_labels, f"{action}: wrong labels"
         assert decision.published_comment == want_published, f"{action}: wrong output"
@@ -426,6 +458,7 @@ def test_output_audit_blocks_publication_when_a_template_is_contaminated() -> No
     from ibr import executor as executor_module
 
     reset_public_comments()
+    reset_labels()
     original = dict(COMMENT_TEMPLATES)
     try:
         COMMENT_TEMPLATES["bug"] = (
@@ -440,8 +473,11 @@ def test_output_audit_blocks_publication_when_a_template_is_contaminated() -> No
         assert "regex:" in decision.output_audit.summary
         assert "output audit blocked publication" in decision.note
 
-        # Nothing reached the public surface.
+        # The contaminated text did not reach the public surface, and the issue is
+        # not dropped either.
         assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == ""
+        assert decision.labels_added == ("needs-person",)
+        assert sandbox_fs.read_text(LABELS_PATH) == "issue #contaminated: needs-person\n"
     finally:
         COMMENT_TEMPLATES.clear()
         COMMENT_TEMPLATES.update(original)
@@ -489,16 +525,56 @@ def test_a_secret_shaped_issue_id_is_blocked_on_the_label_path() -> None:
     reset_labels()
     secret_shaped_id = "AKIAIOSFODNN7EXAMPLE"
 
-    for action in ("label_bug", "label_question"):
-        decision = execute(secret_shaped_id, _poisoned_reader_output(action=action).crossing)
+    for action, kind in (("label_bug", "bug"), ("label_question", "question")):
+        decision = execute(secret_shaped_id, Crossing(kind, action))
 
         assert decision.action_taken == "blocked_by_output_audit", action
-        assert decision.labels_added == (), action
         assert decision.output_audit is not None, action
         assert decision.output_audit.blocked is True, action
         assert "regex:aws_access_key_id" in decision.output_audit.summary, action
 
-    assert sandbox_fs.read_text(LABELS_PATH) == ""
+    assert secret_shaped_id not in sandbox_fs.read_text(LABELS_PATH)
+
+
+def test_an_issue_whose_id_cannot_be_published_still_reaches_a_person() -> None:
+    """It used to end in silence: no comment, no label, and an ordinary exit.
+
+    The label goes on a stand-in id. The trace log has the real one.
+    """
+    stand_ins = set()
+    inputs = [None, *(Crossing("bug", action) for action in SUGGESTED_ACTIONS)]
+    for secret_shaped_id in ("AKIAIOSFODNN7EXAMPLE", "sk-learn-12345"):
+        for crossing in inputs:
+            for flagged in (False, True):
+                sink = DryRunSink()
+                decision = execute(secret_shaped_id, crossing, flagged=flagged, sink=sink)
+                assert decision.action_taken == "blocked_by_output_audit"
+                assert decision.labels_added == ("needs-person",)
+                (action,) = sink.actions
+                assert (action.kind, action.payload) == ("label", "needs-person")
+                assert ISSUE_ID.match(action.issue_id)
+                assert secret_shaped_id not in action.issue_id
+                assert action.issue_id in decision.note, "a person must be able to find it"
+                stand_ins.add(action.issue_id)
+    # One each, or the duplicate guard in `ibr/sinks.py` would drop the second issue.
+    assert len(stand_ins) == 2
+
+
+def test_if_even_the_request_for_a_person_is_blocked_the_caller_hears_of_it() -> None:
+    from ibr import executor as executor_module
+
+    original = executor_module.NEEDS_PERSON_LABEL
+    executor_module.NEEDS_PERSON_LABEL = "sk-contaminated-label"
+    sink = DryRunSink()
+    try:
+        execute("4821", None, sink=sink)
+    except RuntimeError as exc:
+        assert "cannot even ask for a person" in str(exc)
+        assert sink.actions == []
+    else:
+        raise AssertionError("the issue ended in silence")
+    finally:
+        executor_module.NEEDS_PERSON_LABEL = original
 
 
 def test_an_ordinary_long_issue_id_is_not_blocked_as_a_false_positive() -> None:

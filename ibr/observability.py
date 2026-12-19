@@ -101,6 +101,10 @@ def _escape_control_characters(text: str) -> str:
     corpus uses (see `_BIDI_CONTROL_TYPES` for exactly which types are the
     override/embedding/isolate controls and which are excluded on purpose).
 
+    **Lone surrogates** (category "Cs") are escaped for a different reason. Half
+    of a surrogate pair is legal in JSON and cannot be encoded as UTF-8, so one in an
+    issue's text made the log write fail.
+
     Elsewhere in this project the Reader's free text is logged through `!r`
     for the same reason; this is that same idea applied at the one place
     every stage's input and output summary already passes through, so a
@@ -108,7 +112,7 @@ def _escape_control_characters(text: str) -> str:
     """
     return "".join(
         char
-        if unicodedata.category(char) != "Cc"
+        if unicodedata.category(char) not in ("Cc", "Cs")
         and unicodedata.bidirectional(char) not in _BIDI_CONTROL_TYPES
         else _escape_one(char)
         for char in text

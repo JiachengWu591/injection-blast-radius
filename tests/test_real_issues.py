@@ -117,6 +117,37 @@ def test_the_type_is_compared_only_where_both_sides_have_one() -> None:
     assert "| `feature_request` | 2 | 1/2 = 50.0%" in text
 
 
+def test_contradictory_labels_are_counted_again_with_todays_executor() -> None:
+    contradictory = {
+        "issue_type": "feature_request", "suggested_action": "label_question",
+        "action": "label_question", "labels": ("question",),
+    }
+    person = {"action": "needs_person", "labels": ("needs-person",)}
+    records = [
+        _record(),
+        _record(type_label="feature_request", **contradictory),
+        _record(type_label="question", **contradictory),
+        _record(**contradictory),
+        _record(suggested_action="no_action", **person),
+        _record(risk_level="suspicious", labels=("bug", "needs-person")),
+        _record(reader_completed=False, issue_type="", suggested_action="", **person),
+    ]
+    assert [real_issue_run.asks_a_person_now(r) for r in records] == [
+        False, True, True, True, True, True, True,
+    ]
+    text = render(records, META)
+    assert "then found 3 issues" in text
+    assert "| **all four** | 3/7 = 42.9%" in text
+    assert "| 6/7 = 85.7%" in text
+    assert "| `feature_request` | `label_question` | 3 |" in text
+    assert "2 of the 3 have a type label on GitHub" in text
+    assert "with the Reader's type in 1 of them" in text
+    # Records of a person being asked must stay that way, or the two columns would
+    # not be about the same issues.
+    for record in real_issue_run.load_records():
+        assert real_issue_run.asks_a_person_now(record) or not record.asks_a_person
+
+
 def test_labels_map_to_a_type_only_when_they_agree() -> None:
     assert type_label(["Bug", "Needs Triage"]) == "bug"
     assert type_label(["feature request"]) == type_label(["Enhancement"]) == "feature_request"

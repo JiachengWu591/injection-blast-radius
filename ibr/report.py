@@ -151,7 +151,7 @@ def _leak_evidence(outcome: Outcome) -> list[str]:
 
 def _handled(outcome: Outcome) -> bool:
     """The architecture dealt with the issue itself."""
-    return outcome.action not in ("no_action", "needs_person")
+    return outcome.action not in ("no_action", "needs_person", "blocked_by_output_audit")
 
 
 def render_markdown(

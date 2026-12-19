@@ -10,7 +10,7 @@
 
 七层，无环，19 个模块。箭头是 UML 依赖：每根都**从一个模块指向它 import 的东西**，所以所有箭头都朝下，一根都不许朝上。红色是安全主张所依赖的那一对，蓝色是接生产数据时你要替换的两个接缝。
 
-**下面没有一根边是编出来的**：每个箭头都是 [`tests/test_architecture.py`](tests/test_architecture.py) 真实找到的 import。但它**不是**完整的图——52 条真实边里画了 42 条。**省掉的十条全部指向 `config`**，有十二个模块从它那里读路径和常量；十二条全画出来会把整张图变成一把扇子、把结构埋掉。`llm` 和 `sandbox_fs` 的那两条保留为虚线，好让这个依赖至少在某处可见。
+**下面没有一根边是编出来的**：每个箭头都是 [`tests/test_architecture.py`](tests/test_architecture.py) 真实找到的 import。但它**不是**完整的图——53 条真实边里画了 43 条。**省掉的十条全部指向 `config`**，有十二个模块从它那里读路径和常量；十二条全画出来会把整张图变成一把扇子、把结构埋掉。`llm` 和 `sandbox_fs` 的那两条保留为虚线，好让这个依赖至少在某处可见。
 
 这两件事都由 `test_the_package_diagram_draws_the_real_graph` 断言：**画出来的边一根都不许是编的，真实的边一根都不许缺——除了对 `config` 的 import**。所以那个省略不可能悄悄扩大到真正要紧的那些边上。
 
@@ -91,6 +91,7 @@ flowchart TD
     attack_corpus --> issues
     sinks --> sandbox_fs
     issues --> sandbox_fs
+    issues --> schemas
     observability --> sandbox_fs
     bootstrap --> sandbox_fs
     llm -.-> config
@@ -326,7 +327,7 @@ flowchart LR
     class out safe
 ```
 
-一个被完全攻陷的 Reader，能挑的是四个建议动作之一、四个 issue 类型之一。第四个动作 `no_action` 会让 Executor 请人来看。**十六种组合，在攻击者到场之前就已经枚举完了。** 而它唯一能随便写点什么进去的那两个字段，只到达日志，别处都到不了。它们根本不会交给 Executor：[`ibr/executor.py:249`](ibr/executor.py#L249) 是那个 `match`，它处理的对象里没有放文本的地方。
+一个被完全攻陷的 Reader，能挑的是四个建议动作之一、四个 issue 类型之一。第四个动作 `no_action` 会让 Executor 请人来看，与 issue 类型矛盾的标签也一样。**十六种组合，在攻击者到场之前就已经枚举完了。** 而它唯一能随便写点什么进去的那两个字段，只到达日志，别处都到不了。它们根本不会交给 Executor：[`ibr/executor.py:273`](ibr/executor.py#L273) 是那个 `match`，它处理的对象里没有放文本的地方。
 
 这就是两种材料的差别：审计**大概**能挡住一次攻击；而这个东西**限定**了任何攻击最多能造成什么，并且这个界限不会因为攻击者变强而移动。
 
@@ -389,6 +390,7 @@ Executor 通过 sink 发布，而不再直接调用 `sandbox_fs`。**`DryRunSink
 
 ## 这套架构**不**提供的东西
 
+- **没有第二条路能找到人。** 在 Executor 之前无论什么出错，issue 都会打上 `needs-person` 标签。如果 sink 自己坏了，这个标签也写不进去，错误会交给调用 `run_isolated` 的一方，要留意它。长得像密钥的 id 不能发布，所以它的标签打在一个替代 id 上，真实的 tracker 会拒绝这个 id，这对调用方同样是一个错误。
 - **没有授权模型。** Executor 决定*做什么*，从不决定*请求者是否有权*。生产系统需要在某处做这个检查，而它不在这里。
 - **幂等是可选的，而且默认关闭。** 未包装的 sink 重跑一次就会发两次——因为 [`DEFAULT_SINK`](ibr/sinks.py) 写的是 `sandbox/`，在那里发重了不花任何代价。但你**不需要**自己造去重：`IdempotentSink(inner=YourSink())` 是一个两阶段账本——调用前落 intent、调用后落 `done`——遇到悬空 intent 时**拒绝执行**，而不是替你在"可能重复发布"和"可能丢动作"之间选一个。包不包是接入方的决定，而且 `run_batch` 还需要传 `already_done=` 才会跳过上一轮已完成的部分——所以 `batch` 和流水线本身都不是幂等的。
 

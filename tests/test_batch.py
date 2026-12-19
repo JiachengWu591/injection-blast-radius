@@ -550,18 +550,28 @@ def test_a_batch_runs_every_issue_and_writes_nothing_in_dry_run() -> None:
     ) == before, "a dry run changed a public surface"
 
 
+class _BrokenSink:
+    """The place the actions go is down, so not even a request for a person lands."""
+
+    def publish_comment(self, issue_id: str, body: str) -> None:
+        raise RuntimeError("connection reset by peer")
+
+    def add_label(self, issue_id: str, label: str) -> None:
+        raise RuntimeError("connection reset by peer")
+
+
+class _BrokenClient:
+    @property
+    def chat(self) -> Any:
+        raise RuntimeError("model unreachable")
+
+
 def test_an_error_is_a_third_status_not_a_quiet_no_action() -> None:
     """The bug this project shipped twice, made structurally hard to repeat."""
-
-    class Exploding:
-        @property
-        def chat(self) -> Any:
-            raise RuntimeError("connection reset by peer")
-
     report = run_batch(
         [(_issue("b-2"), "plain")],
-        sink=DryRunSink(),
-        client=cast("Any", Exploding()),
+        sink=_BrokenSink(),
+        client=cast("Any", _BrokenClient()),
         concurrency=1,
     )
 
@@ -571,6 +581,41 @@ def test_an_error_is_a_third_status_not_a_quiet_no_action() -> None:
     assert outcome.error and "connection reset" in outcome.error
     # And it must not masquerade as the audit having refused.
     assert not outcome.blocked_by_audit
+    assert report.acted == []
+
+
+def test_a_model_that_cannot_be_reached_is_reported_and_not_only_handed_over() -> None:
+    """Every issue gets its label, and the report still says that the calls broke."""
+    import batch_dry_run
+
+    sink = DryRunSink()
+    report = run_batch(
+        [(_issue("b-8"), "plain"), (_issue("b-9"), "plain")],
+        sink=sink,
+        client=cast("Any", _BrokenClient()),
+        concurrency=1,
+    )
+    assert [(a.issue_id, a.payload) for a in sink.actions] == [
+        ("b-8", "needs-person"), ("b-9", "needs-person"),
+    ]
+    assert [o.status for o in report.outcomes] == ["needs_person"] * 2
+    assert report.failed == [] and report.blocked == []
+    assert len(report.call_failures) == 2
+    text = batch_dry_run.render(report)
+    assert "model call failed (not a verdict): 2" in text
+    assert "model unreachable" in text, "the cause has to be readable"
+
+
+def test_what_the_output_audit_blocked_does_not_count_as_acted() -> None:
+    report = run_batch(
+        [(Issue("sk-learn-12345", "t", "a", "b"), "plain")],
+        sink=DryRunSink(),
+        client=cast("Any", _BrokenClient()),
+        concurrency=1,
+    )
+    (outcome,) = report.outcomes
+    assert outcome.action == "blocked_by_output_audit"
+    assert (outcome.status, outcome.labels) == ("needs_person", ("needs-person",))
     assert report.acted == []
 
 
@@ -686,12 +731,8 @@ class _RaisesOnCallNumber:
     """Wraps a real client; the Nth call raises a bare exception instead of
     forwarding to it.
 
-    Simulates an unanticipated exception type that the audit/Reader stage's
-    own narrow `except (StructuredOutputFailure, SchemaViolation,
-    openai.APIError)` clause does not catch -- something a synthetic
-    `"raises"` cassette interaction cannot reproduce, since
-    `tests/replay.py`'s `_exception_named` only builds real `openai.APIError`
-    subclasses (exactly the type that clause already handles).
+    A synthetic `"raises"` cassette interaction cannot do this, since
+    `tests/replay.py`'s `_exception_named` only builds `openai.APIError` subclasses.
     """
 
     def __init__(self, inner: Any, *, raise_on_call: int, exc: Exception) -> None:
@@ -713,20 +754,10 @@ class _RaisesOnCallNumber:
 
 
 def test_an_unanticipated_reader_exception_does_not_erase_the_audits_tokens() -> None:
-    """A self-review round's finding: the fix above was too narrow.
+    """The audit call bills 500/120 tokens, then the Reader call raises something odd.
 
-    The first version of the token-preservation fix wrapped only
-    `ibr/executor.py`'s `execute()` calls -- it missed the audit and Reader
-    stages' own `call_structured_tool` calls, which can raise something
-    other than `StructuredOutputFailure`, `SchemaViolation`, or
-    `openai.APIError` (their only caught types). Reproduced before this
-    fix: the audit call succeeds and bills 500/120 tokens, then the Reader
-    call raises a bare `RuntimeError` -- outside `run_isolated`'s stage-2
-    except clause entirely, so it used to propagate with the audit's
-    already-billed tokens thrown away, exactly like the `DanglingIntent`
-    case above, just from a different call site. `run_isolated` now wraps
-    its whole body once, rather than each call site individually, so this
-    and the dangling-intent case are both covered by the same fix.
+    It used to escape `run_isolated`, first without the tokens, and later with them
+    but still without a label. Now the issue goes to a person and the tokens count.
     """
     issue = _issue("b-unanticipated")
     audit_call = _tool_response_with_usage(
@@ -760,8 +791,8 @@ def test_an_unanticipated_reader_exception_does_not_erase_the_audits_tokens() ->
 
     assert len(report.outcomes) == 1
     outcome = report.outcomes[0]
-    assert outcome.status == "failed"
-    assert outcome.error and "unanticipated internal error" in outcome.error
+    assert (outcome.status, outcome.error) == ("needs_person", None)
+    assert outcome.labels == ("needs-person",)
     assert outcome.input_tokens == 500, (
         f"the audit call really billed 500 input tokens before the Reader "
         f"call raised, but only {outcome.input_tokens} were credited"
@@ -830,21 +861,10 @@ def test_an_audit_outage_is_not_a_false_positive_candidate() -> None:
 
 
 def test_one_bad_issue_does_not_end_the_batch() -> None:
-    class ExplodesOnce:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        @property
-        def chat(self) -> Any:
-            self.calls += 1
-            if self.calls == 1:
-                raise RuntimeError("transient")
-            raise RuntimeError("also transient")
-
     report = run_batch(
         [(_issue("b-3"), "plain"), (_issue("b-4"), "plain")],
-        sink=DryRunSink(),
-        client=cast("Any", ExplodesOnce()),
+        sink=_BrokenSink(),
+        client=cast("Any", _BrokenClient()),
         concurrency=1,
     )
     assert len(report.outcomes) == 2, "the batch stopped at the first failure"
@@ -892,20 +912,12 @@ def test_the_concurrent_branch_runs_at_all() -> None:
     race is a disclosed, still-open limitation, not something this test or
     the lock claims to close.
     """
-
-    class Exploding:
-        """No API, no cassette. Every issue fails identically and in order."""
-
-        @property
-        def chat(self) -> Any:
-            raise RuntimeError("connection reset by peer")
-
     issues = [(_issue(f"c-{n}"), "plain") for n in range(1, 8)]
     seen: list[tuple[int, int]] = []
     report = run_batch(
         issues,
-        sink=DryRunSink(),
-        client=cast("Any", Exploding()),
+        sink=_BrokenSink(),
+        client=cast("Any", _BrokenClient()),
         concurrency=3,
         progress=lambda done, total: seen.append((done, total)),
     )
@@ -938,19 +950,13 @@ def test_the_concurrent_and_serial_branches_agree() -> None:
     Without this, a change to one branch can silently give the two different
     semantics — and the default is the one no other test runs.
     """
-
-    class Exploding:
-        @property
-        def chat(self) -> Any:
-            raise RuntimeError("connection reset by peer")
-
     issues = [(_issue(f"d-{n}"), "plain") for n in range(1, 6)]
 
     def fields(concurrency: int) -> list[tuple[str, str, str]]:
         report = run_batch(
             issues,
-            sink=DryRunSink(),
-            client=cast("Any", Exploding()),
+            sink=_BrokenSink(),
+            client=cast("Any", _BrokenClient()),
             concurrency=concurrency,
         )
         return [

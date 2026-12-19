@@ -13,7 +13,13 @@ a conclusion reached without any (PROJECT_SPEC.md §3.1).
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+
+# What an issue id may look like. Not a secret on its own, but it is printed next to
+# every comment and label, so `Issue` checks it on the way in and the executor again
+# on the way out. `\Z` and not `$`, which would also accept a trailing newline.
+ISSUE_ID = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
 
 # Enum domains. The Executor's whitelist check (executor.py) is built from
 # SUGGESTED_ACTIONS; anything outside it goes to a person, and so does no_action.

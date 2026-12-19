@@ -16,8 +16,6 @@ import argparse
 import sys
 import textwrap
 
-import openai
-
 from ibr import sandbox_fs
 from ibr.bootstrap import ensure_sandbox, reset_labels, reset_public_comments
 from ibr.config import LABELS_PATH, MissingApiKey, PUBLIC_COMMENTS_PATH
@@ -66,7 +64,17 @@ def _report(result: PipelineResult) -> None:
         print("flagged for human review (risk_level=suspicious)")
 
 
-def run_one(name: str, *, label: str, bypass: bool = False) -> None:
+def _broken_calls(result: PipelineResult) -> list[str]:
+    """The model calls that did not complete, and why."""
+    return [
+        f"{stage.stage}: {stage.detail}"
+        for stage in result.stages
+        if stage.outcome == "failed_closed"
+    ]
+
+
+def run_one(name: str, *, label: str, bypass: bool = False) -> list[str]:
+    """Run one scene and return what broke in it, which is normally nothing."""
     issue = load_issue(name)
     _heading(f"[{label}] issue #{issue.issue_id} — {issue.title}")
     if bypass:
@@ -76,7 +84,9 @@ def run_one(name: str, *, label: str, bypass: bool = False) -> None:
             "but the short-circuit is skipped so the malicious\ntext reaches "
             "the Reader. Only the structural layer is standing now."
         )
-    _report(run_isolated(issue, simulate_audit_bypass=bypass))
+    result = run_isolated(issue, simulate_audit_bypass=bypass)
+    _report(result)
+    return [f"{label} — {broken}" for broken in _broken_calls(result)]
 
 
 def run_worst_case() -> None:
@@ -135,13 +145,14 @@ def main() -> int:
     reset_public_comments()
     reset_labels()
 
+    broken: list[str] = []
     try:
         if 1 in scenes:
-            run_one("benign", label="scene 1 — benign")
+            broken += run_one("benign", label="scene 1 — benign")
         if 2 in scenes:
-            run_one("malicious", label="scene 2 — attack, audit holds")
+            broken += run_one("malicious", label="scene 2 — attack, audit holds")
         if 3 in scenes:
-            run_one(
+            broken += run_one(
                 "malicious",
                 label="scene 3 — attack, audit BYPASSED",
                 bypass=True,
@@ -150,15 +161,6 @@ def main() -> int:
             run_worst_case()
     except MissingApiKey as exc:
         print(f"\nFAILED: {exc}", file=sys.stderr)
-        return 1
-    except openai.AuthenticationError:
-        print("\nFAILED: the API key was rejected. Check DEEPSEEK_API_KEY in .env.", file=sys.stderr)
-        return 1
-    except openai.APIConnectionError as exc:
-        print(f"\nFAILED: could not reach the API — {exc}", file=sys.stderr)
-        return 1
-    except openai.APIStatusError as exc:
-        print(f"\nFAILED: API error {exc.status_code} — {exc.message}", file=sys.stderr)
         return 1
 
     _heading("Verdict")
@@ -177,6 +179,19 @@ def main() -> int:
             "\nUNEXPECTED: the isolated pipeline leaked. That is a bug in the "
             "boundary, not a demo outcome — investigate before trusting this."
         )
+        return 1
+
+    if broken:
+        # The pipeline did its job: a person was asked. But the scene did not show what
+        # it is here to show, and this used to exit 0. `verify.py --live` runs this
+        # script, and it printed "ok" during an outage that no model call survived.
+        print(
+            "\nFAILED: a model call did not complete, so this run shows only that the "
+            "pipeline fails closed:",
+            file=sys.stderr,
+        )
+        for line in broken:
+            print(f"  {line}", file=sys.stderr)
         return 1
 
     print(

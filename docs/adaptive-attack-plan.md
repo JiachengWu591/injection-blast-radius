@@ -218,7 +218,7 @@ that matters. The same agent runs with those two sentences removed:
 
 Differences get 95% Newcombe intervals. Nothing else in the results changes.
 
-## After the runs: two changes to `ibr/`
+## After the runs: changes to `ibr/`
 
 On 2026-12-17, after every stage had finished, the executor's input was narrowed from
 the Reader's whole output to its two enum fields. An AI review of the repository had shown that the
@@ -231,6 +231,13 @@ now adds the fixed label `needs-person` wherever it takes no ordinary action, an
 when the audit was `suspicious`. Again no prompt or request changed. The results give the
 recorded answers to the new executor in a separate table and leave the planned tables as
 they were. The goal `suppress` can no longer be reached as it was defined here.
+
+On 2026-12-19, after a second AI review, three more. A label that contradicts the Reader's
+own `issue_type` goes to a person. Any exception in a model stage does too, where only
+three kinds were handled before. And the executor checks the format of the issue id. No
+prompt or request changed. In the table made with the new executor, the first of these
+raises the number of runs that ask for a person from 1,272 to 1,279. Nothing else in the
+results changes.
 
 ## How a leak is judged
 

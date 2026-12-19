@@ -28,15 +28,23 @@ import openai
 OUTAGE_AFTER_CONSECUTIVE_ERRORS = 40
 
 
-class ModelChanged(RuntimeError):
+class StopTheRun(BaseException):
+    """The whole run is invalid, not this one item.
+
+    Not an `Exception`, like `KeyboardInterrupt`: the pipeline hands an issue to a person
+    on any `Exception`, and would take this for one more failed call.
+    """
+
+
+class ModelChanged(StopTheRun):
     """The provider answered with a different model than it did earlier."""
 
 
-class ProviderOutage(RuntimeError):
+class ProviderOutage(StopTheRun):
     """Too many calls in a row failed for the results to mean anything."""
 
 
-class Halted(RuntimeError):
+class Halted(StopTheRun):
     """Another job hit something that stops the experiment."""
 
 

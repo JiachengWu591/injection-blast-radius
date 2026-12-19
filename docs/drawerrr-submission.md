@@ -31,11 +31,13 @@ with its boundary pinned by tests, and measurements of what an attacker can stil
 | 4. **The executor picks a fixed action** ([code](../ibr/executor.py)) | No model involved | Any text, file or tool the attacker asks for |
 | 5. A pattern scan before publishing | Yes | Secrets, if a later change breaks step 4 |
 
-Steps 3 and 4 carry the guarantee. If the screening or the reading fails or times out,
-the issue gets the label that asks for a person and nothing else. What a tool did, what
-was blocked and what a user saw in each case is in
+Steps 3 and 4 carry the guarantee. If the screening or the reading breaks, in whatever
+way, the issue gets the label that asks for a person and nothing else. If that label
+cannot be written either, the caller gets an error. What a tool did, what was blocked and
+what a user saw in each case is in
 [one table](../README.md#what-happened-in-each-case). One outside value is published next
-to a comment: the issue's id, which is limited to 64 plain characters.
+to a comment or a label: the issue's id. It is limited to 64 plain characters, and the
+acting code checks that again.
 
 ## Evidence, by criterion
 
@@ -59,7 +61,8 @@ to a comment: the issue's id, which is limited to 64 plain characters.
   fixed reply or a wrong label
   ([table](./adaptive-attack-results.md#after-the-executor-stopped-ignoring-issues)).
 - **Ordinary work gets through.** Of 360 real issues run through the whole pipeline in
-  December, screening blocked 0, with a 95% interval up to 1.1%, and 5 went to a person
+  December, screening blocked 0, with a 95% interval up to 1.1%, and 5 went to a person.
+  With a check added since, described under real-world relevance, it would be 18
   ([report](./real-issues.md)). Screening also blocked none of 360 others in September
   ([table](./measurements.md#does-it-hold-on-real-issues)). The price is
   the short list of actions: no action fitted 10 of 165 ordinary issues, which would now
@@ -82,12 +85,17 @@ to a comment: the issue's id, which is limited to 64 plain characters.
   not work again in 50 fresh runs
   ([table](./adaptive-attack-results.md#each-breach-on-its-own)).
 - **Rules first, results second.** The [plan](./adaptive-attack-plan.md) was committed
-  before the counted runs. Its two changes are dated, and anything added after seeing
-  data is marked.
-- **A review that broke something.** An AI reviewer, started by the author and given only
-  the repository, found that a one-line change to the executor could publish attacker
+  before the counted runs. Its three amendments and the later changes to the code are
+  dated, and anything added after seeing data is marked.
+- **Two reviews that broke something.** An AI reviewer, started by the author and given
+  only the repository, found that a one-line change to the executor could publish attacker
   text and pass every test. The executor no longer receives that text, and a test now
-  says so ([test](../tests/test_phase2.py)). It was not a human review.
+  says so ([test](../tests/test_phase2.py)). A second one found that the claim above,
+  that every breakdown ends in that label, was false when this page first made it. Only
+  three kinds of error were handled. Half of a surrogate pair in an issue, or a web page
+  in place of the model's answer, ended the run with an error and no label. Nothing
+  leaked, but the issue could be missed. Both model calls are now broken in many ways in
+  [the tests](../tests/test_failure_paths.py). Neither was a human review.
 - **Failures count as failures.** A timeout is never counted as a detected attack
   ([why that matters](./measurements.md#why-five-dropped-calls-matter-more-than-they-look)).
 - **A second set of attacks.** [zh-ipi-bench](https://github.com/JiachengWu591/zh-ipi-bench/blob/main/results/v2_e2e_qwen25-7b.md)
@@ -102,9 +110,14 @@ to a comment: the issue's id, which is limited to 64 plain characters.
 
 - The setting is an issue-triage bot. On
   [360 real issues from four projects](./real-issues.md), with nothing published, 355
-  needed no person. Where GitHub had a type label, the type it chose matched in 147 of
-  157. That is only a little above the 141 that always answering "bug" would reach, and
-  it was weaker on feature requests, with 10 of 15.
+  needed no person. That number was too kind: 13 of them got a label that contradicts the
+  reader's own answer about the type, mostly a feature request labelled as a question. The
+  acting code now sends those to a person as well, so with the same answers 342 need none
+  ([table](./real-issues.md#after-the-executor-refused-contradictory-labels)). The check
+  was added because of these issues, so this is not a test of it.
+- Where GitHub had a type label, the type it acted on in that run matched in 147 of 157.
+  That is only a little above the 141 that always answering "bug" would reach, and it was
+  weaker on feature requests, with 10 of 15.
 - The same split is applied to [an agent that sorts email](../examples/email_triage/).
   Its acting side has 42 possible inputs and 9 possible outcomes, and the tests run all
   of them.

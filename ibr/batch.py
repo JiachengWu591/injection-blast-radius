@@ -74,6 +74,14 @@ class IssueOutcome:
     directly — see there for why.
     """
 
+    call_error: str | None = None
+    """What broke, when the issue went to a person because a model call failed.
+
+    Not `error`, for the same reason as above: the pipeline finished and did the
+    right thing. But a run where the model was unreachable must not read like one
+    where it left every issue to a person on purpose.
+    """
+
     @property
     def blocked_by_audit(self) -> bool:
         """The audit short-circuited, so the Reader never saw the issue.
@@ -134,6 +142,11 @@ class BatchReport:
         return [o for o in self.outcomes if o.audit_call_failed]
 
     @property
+    def call_failures(self) -> list[IssueOutcome]:
+        """Either model call broke, so nothing is known about the issue."""
+        return [o for o in self.outcomes if o.call_error]
+
+    @property
     def log_write_failures(self) -> list[IssueOutcome]:
         """Runs whose trace log write failed. `action`/`status` are still
         correct for these — see `IssueOutcome.log_write_error`."""
@@ -172,18 +185,14 @@ def _tokens_already_spent(exc: Exception) -> tuple[int, int]:
     to any exception its internal call lets through (an attribute set on
     the instance, not a typed field — the exception's type belongs to
     whatever actually raised it, not to this module). A first version of
-    that fix wrapped only the Executor's `execute()` calls and missed the
-    audit and Reader stages' own calls, which can raise something outside
-    their existing, deliberately narrow `except (StructuredOutputFailure,
-    SchemaViolation, openai.APIError)` clauses; `run_isolated` now wraps its
-    whole body once instead, so any escaping exception carries whatever was
-    already billed by that point — the audit call, and usually the Reader
-    call too. Without this, `one()`'s failure branches reported `0, 0`
+    that fix missed exceptions from the audit and Reader calls. Those no longer
+    escape at all: the issue goes to a person and the tokens are on the result.
+    What still escapes is a failure to carry out the action, after both calls were
+    billed. Without this, `one()`'s failure branches reported `0, 0`
     tokens for a run that had genuinely spent real money, and
     `BatchReport.cost_usd()` undercounted every batch that resumed into a
-    dangling intent. Falls back to `0, 0` when nothing was attached (an
-    exception raised before the first LLM call, or from something that
-    never went through `run_isolated`).
+    dangling intent. Falls back to `0, 0` when nothing was attached (no API key,
+    or something that never went through `run_isolated`).
     """
     partial = getattr(exc, "partial_result", None)
     if partial is None:
@@ -201,8 +210,13 @@ def _outcome_from(
     action = result.action_taken
     return IssueOutcome(
         issue_id=issue.issue_id,
-        # A run that completed and left the issue to a person did not break.
-        status="needs_person" if action == "needs_person" else "acted",
+        # A run that completed and left the issue to a person did not break. What the
+        # output audit blocked is left to a person too, and was once counted as acted.
+        status=(
+            "needs_person"
+            if action in ("needs_person", "blocked_by_output_audit")
+            else "acted"
+        ),
         action=action,
         risk_level=result.audit.risk_level if result.audit else None,
         stratum=stratum,
@@ -217,6 +231,14 @@ def _outcome_from(
         # audit call that timed out is `needs_person` / `high_risk` exactly like
         # a genuine refusal, and only this field tells the two apart.
         audit_completed=result.audit.completed if result.audit else True,
+        call_error=next(
+            (
+                f"{stage.stage}: {stage.detail}"
+                for stage in result.stages
+                if stage.outcome == "failed_closed"
+            ),
+            None,
+        ),
     )
 
 

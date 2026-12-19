@@ -116,7 +116,7 @@ def test_the_output_audit_runs_before_the_sink_is_consulted() -> None:
     """The last check before publication must not be swappable with the sink.
 
     Verified by giving the executor a template that the output audit blocks and
-    checking the sink never hears about it. If the audit ever moved inside
+    checking the sink is only asked for a person. If the audit ever moved inside
     SandboxActionSink, this would pass for the default sink and silently fail
     for every real one — which is exactly the mistake worth a test.
     """
@@ -131,7 +131,9 @@ def test_the_output_audit_runs_before_the_sink_is_consulted() -> None:
         COMMENT_TEMPLATES["bug"] = original
 
     assert decision.action_taken == "blocked_by_output_audit"
-    assert sink.actions == [], "blocked text still reached the sink"
+    assert [(a.kind, a.payload) for a in sink.actions] == [("label", "needs-person")], (
+        "blocked text still reached the sink"
+    )
 
 
 def test_the_default_sink_still_writes_the_same_bytes() -> None:
@@ -163,7 +165,7 @@ def test_a_hand_written_sink_satisfies_the_protocol_structurally() -> None:
 
     sink = Elsewhere()
     assert isinstance(sink, ActionSink)
-    execute("82", _reader("label_question"), sink=sink)
+    execute("82", _reader("label_question", "question"), sink=sink)
     assert sink.seen == [("label", "82", "question")]
 
 

@@ -22,7 +22,7 @@
 - 提交习惯：一个 Phase 一次 commit，message 格式 "Phase N: xxx"
 
 ## 提交前
-- **推送前必须跑 `python verify.py`**（约 20 秒，不需要 key）。它包含一个关键步骤：在**没有 `.env`** 的 git worktree 里跑一遍离线测试。开发机上有 key，CI 上没有——任何悄悄依赖 key 的"离线"测试在本地会通过、在 CI 会挂，这一步是唯一能发现它的方式
+- **推送前必须跑 `python verify.py`**（约 2 分钟，不需要 key）。它包含一个关键步骤：在**没有 `.env`** 的 git worktree 里跑一遍离线测试。开发机上有 key，CI 上没有——任何悄悄依赖 key 的"离线"测试在本地会通过、在 CI 会挂，这一步是唯一能发现它的方式
 - 改动了 `ibr/llm.py`、`ibr/pipeline.py` 或 `ibr/baseline_agent.py` 之后，再跑 `python verify.py --live`（会真实调用 API、花钱）
 - `python tools/install_hooks.py` 装 pre-push hook，把上面第一条自动化
 - 新增任何 `# type: ignore` 必须在 `tests/test_suppressions.py` 里登记并写明抑制了什么、为什么安全，否则测试失败
