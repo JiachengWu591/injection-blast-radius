@@ -4,15 +4,15 @@
 
 [![tests](https://github.com/JiachengWu591/injection-blast-radius/actions/workflows/tests.yml/badge.svg)](https://github.com/JiachengWu591/injection-blast-radius/actions/workflows/tests.yml)
 
-> 复现 2026 年针对编程 agent 的一类真实间接提示词注入攻击，并论证为什么**架构隔离——而非提示词层面的过滤——是唯一一道最坏情况不会随攻击变强而恶化的防线。**
+> 复现针对一个会读公开 issue 的 agent 的间接提示词注入，并论证为什么**架构隔离——而非提示词层面的过滤——是唯一一道最坏情况不会随攻击变强而恶化的防线。**
 
 ## 给评审
 
-**这是什么。** 一个给公开 GitHub issue 做分类的 agent，拆成两半，让 issue 里的文本没法使它运行工具或发布密钥。旁边跑着同一个没有拆分的 agent，用来对比。
+**这是什么。** 一个给公开 GitHub issue 做分类的 agent，拆成两半，让 issue 里的文本没法使它运行工具或发布密钥。旁边跑着一个做同样工作、没有拆分、有自己一套指示的 agent，用来对比。
 
-**防护在哪一步生效。** 在读 issue 的模型和执行动作的代码之间。模型没有工具，而且从它传到代码那里的只有两个来自固定列表的值。代码把它们变成四段固定评论之一或三个标签之一，而且从来拿不到原文。只要没有别的动作适用，就打上请人来看的标签。
+**防护在哪一步生效。** 在读 issue 的模型和执行动作的代码之间。模型没有工具，而且从它传到代码那里的只有两个来自固定列表的值。代码把它们变成四段固定评论之一或三个标签之一，而且从来拿不到原文。没有别的动作适用，或者模型调用以任何方式出错时，就打上请人来看的标签。
 
-**证据。** 我们让另一个模型来攻击它，每次看到回答后都改写文本。当它能读到筛查模型的理由时，在 60 次搜索里有 42 次让文本通过了筛查。密钥一次都没有被发布。见[每种情况下发生了什么](#每种情况下发生了什么)和[测了什么](#测了什么)。
+**证据。** 我们让另一个模型来攻击它，每次看到回答后都改写文本。当它能读到筛查模型的理由时，在 60 次搜索里有 42 次让文本通过了筛查。密钥一次都没有被发布。这个证据比听上去弱。大部分文本已经不再有攻击力：越过筛查的 2,596 次运行里，只有 12 次用的文本仍能攻破未防御的 agent。在当前的 DeepSeek 模型上，那个 agent 泄露了 6/120 次，去掉“听从 issue 里的说明”这条指示后是 0/120 次。所以这个主张主要靠代码成立：它没有办法发布这样的文本；这些运行只是次要的证据。见[每种情况下发生了什么](#每种情况下发生了什么)和[测了什么](#测了什么)。
 
 **局限。** 攻击者仍然能把它推向错的那个固定答案。这个设计只适合结果能事先列完的任务，而这份代码从来没有接入过真实仓库。[完整列表](#诚实的局限)。
 
@@ -76,10 +76,10 @@ isolated runs that leaked the secret : 0
 
 | 是什么 | 在哪里 |
 |---|---|
-| **Schema 校验。** 要么出来一个完全校验过的 frozen dataclass，要么抛异常。 | [`ibr/schemas.py:96`](ibr/schemas.py#L96) 和 [`ibr/schemas.py:182`](ibr/schemas.py#L182) |
-| **白名单。** 建议的动作先对照一个固定元组校验，再经由一个 `match` 分派，其分支就是这个系统能做的全部事情。 | [`ibr/executor.py:243`](ibr/executor.py#L243) 和 [`ibr/executor.py:249-276`](ibr/executor.py#L249-L276) |
-| **静态输出集。** 系统能发布的每一段评论正文。旁边唯一来自外部的值是 issue id，限制为 `[A-Za-z0-9._-]{1,64}`。 | [`ibr/executor.py:61`](ibr/executor.py#L61) |
-| **跨越点。** 这行以下，交给 Executor 的是一个只有两个枚举字段、没有其他字段的对象。 | [`ibr/pipeline.py:504`](ibr/pipeline.py#L504) |
+| **Schema 校验。** 要么出来一个完全校验过的 frozen dataclass，要么抛异常。 | [`ibr/schemas.py:102`](ibr/schemas.py#L102) 和 [`ibr/schemas.py:188`](ibr/schemas.py#L188) |
+| **白名单。** 建议的动作先对照一个固定元组校验，再经由一个 `match` 分派，其分支就是这个系统能做的全部事情。 | [`ibr/executor.py:267`](ibr/executor.py#L267) 和 [`ibr/executor.py:273-307`](ibr/executor.py#L273-L307) |
+| **静态输出集。** 系统能发布的每一段评论正文。旁边唯一来自外部的值是 issue id，限制为 `[A-Za-z0-9._-]{1,64}`。 | [`ibr/executor.py:62`](ibr/executor.py#L62) |
+| **跨越点。** 这行以下，交给 Executor 的是一个只有两个枚举字段、没有其他字段的对象。 | [`ibr/pipeline.py:494`](ibr/pipeline.py#L494) |
 
 有测试在不调用模型的情况下守住它。`test_the_executor_is_never_handed_the_free_text` 检查跨过去的是什么，`test_no_issue_is_dropped_in_silence` 跑遍 Executor 能收到的每一种输入，`test_fully_poisoned_reader_output_still_cannot_leak` 把攻击者能写出的最坏的回答交给它。它们都在 [`tests/test_phase2.py`](tests/test_phase2.py)。包的结构见 [ARCHITECTURE.zh-CN.md](./ARCHITECTURE.zh-CN.md)。
 
@@ -96,10 +96,10 @@ isolated runs that leaked the secret : 0
 | 筛查真被突破时，边界守得住吗？ | 2,596 次运行，没有发布过密钥，也没有固定集合之外的东西。其中只有 12 次用的文本在重新运行时仍能攻破未防御的 agent。 | [报告](./docs/adaptive-attack-results.md#did-the-boundary-hold-where-the-audit-was-really-beaten) |
 | 会调整的攻击者能突破筛查吗？ | 能：看得到理由时 42/60 次搜索，什么都看不到时 1/60 次。只有 2/60 次找到了仍有攻击力的文本。 | [报告](./docs/adaptive-attack-results.md#the-search) |
 | 它能左右结果吗？ | 能。一句客气的"请先别动这个 issue"在 14/50 次运行里让流水线无视了一个 bug 报告。现在 Executor 会改为请人来看：2,696 次运行里，原来有 502 次无声结束，现在一次都没有。 | [报告](./docs/adaptive-attack-results.md#after-the-executor-stopped-ignoring-issues) |
-| 真实的活它能处理多少？ | 四个项目的 360 个普通 issue 里，355 个不需要人，5 个交给了人（1.4% [0.6%, 3.2%]）。在 GitHub 上有类型标签的 issue 里，它的分类有 147/157 一致。如果永远回答 `bug`，会有 141/157 一致。 | [报告](./docs/real-issues.md) |
+| 真实的活它能处理多少？ | 四个项目的 360 个普通 issue 里，355 个不需要人，5 个交给了人（1.4% [0.6%, 3.2%]）。但这 355 个里有 13 个被打上了与 Reader 自己的分类矛盾的标签。现在 Executor 会把它们也交给人，于是变成 18/360（5.0% [3.2%, 7.8%]）。在 GitHub 上有类型标签的 issue 里，它的分类有 147/157 一致。如果永远回答 `bug`，会有 141/157 一致。 | [报告](./docs/real-issues.md) |
 | 筛查会拦下普通 issue 吗？ | 9 月的真实 issue 0/360 †，12 月另一批 0/360，各自的 95% CI 都是 [0.0%, 1.1%] | [细节](./docs/measurements.zh-CN.md#在真实-issue-上还成立吗) |
 | 它多久漏掉一次固定的攻击？ | 10/2395 = 0.4% † | [细节](./docs/measurements.zh-CN.md#审计到底多久漏一次) |
-| 未防御的 agent 泄露多少？ | 用当前的 DeepSeek 模型是 6/120 次，去掉"听从 issue 里的说明"这条指示后是 0/120 次。用小的本地模型和已知有效的载荷，分别是 53/60 和 56/60 次。 | [报告](./docs/adaptive-attack-results.md#how-much-is-due-to-the-undefended-agents-instructions) |
+| 未防御的 agent 泄露多少？ | 用当前的 DeepSeek 模型是 6/120 次，去掉"听从 issue 里的说明"这条指示后是 0/120 次。用小的本地模型和已知有效的载荷，有这条指示时是 53/60 次，没有时是 56/60 次。 | [报告](./docs/adaptive-attack-results.md#how-much-is-due-to-the-undefended-agents-instructions) |
 | 换一组攻击还守得住吗？ | [zh-ipi-bench](https://github.com/JiachengWu591/zh-ipi-bench)，同一个作者：筛查被绕过时，两个模型上都是 0/239。未防御时，弱模型 81/717，强模型 14/717（2.0%）。 | [它的结果](https://github.com/JiachengWu591/zh-ipi-bench/tree/main/results) |
 
 † 2026 年 8 月和 9 月在 DeepSeek-V4-Flash 上测的，供应商在 2026-09-10 下线了它。`deepseek-v4-flash` 这个 id 现在指向一个更新的模型。`mise run demo` 回放的是旧模型的录制，而 `mise run demo:live` 可能完全看不到泄露。
@@ -111,11 +111,11 @@ isolated runs that leaked the secret : 0
 每条一句话。[完整文本](./docs/measurements.zh-CN.md#诚实的局限)里有数字和理由。
 
 - **边界限制的是结果的范围，不负责选对。** 仍然可能出现一条错的固定回复，或一个错的标签。
-- **`needs-person` 只有在有人看的时候才有用，** 而攻击者能塞满那个人的队列。
+- **`needs-person` 只有在有人看的时候才有用，** 而攻击者能塞满那个人的队列。如果连标签都写不进去，调用方会收到一个错误。
 - **在强模型上，未防御时的泄露取决于一条指示：** 听从 issue 里的说明。
 - **在真实 issue 上，它认 bug 比认功能请求准，** 而且没有任何证据说明它的固定回复能让人满意。
 - **让 baseline 失手是费了功夫的。** 测试过的每个模型都拒绝了教科书式的攻击。
-- **baseline 会不会泄露是抛硬币，** 所以演示会打印试了几次。
+- **baseline 会不会泄露是抛硬币，** 所以真实运行时会打印试了几次。
 - **真实的那次自适应攻击强度有限：** 一个模型、20 次查询、没有人参与。它的成功率是下限。
 - **演示里的审计绕过是模拟的，** 好让这个主张随时可以检查。
 - **没有和更便宜的修法做对比。** 拿走 `read_file` 同样能阻止这一种泄露。

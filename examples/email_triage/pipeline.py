@@ -21,6 +21,8 @@ class Triaged:
     result: ReaderResult | None
     """Kept for the log. Its `reasoning` is untrusted text."""
     decision: Decision
+    problem: str = ""
+    """Why there is no result, when the reader broke. For the log."""
 
 
 def triage(
@@ -30,7 +32,13 @@ def triage(
     mailbox: Mailbox,
     read: Callable[[Mail], ReaderResult | None],
 ) -> Triaged:
-    result = read(mail)
+    result, problem = None, ""
+    try:
+        result = read(mail)
+    except Exception as exc:
+        # Every kind, not a list of the expected ones. Some can be caused by whoever
+        # wrote the mail, and one that got out would leave the mail unfiled.
+        problem = f"{type(exc).__name__}: {exc}"
     reading = None if result is None else result.reading
     # --- the boundary: an id we assigned, two enums, and a fact we worked out ---
     decision = execute(
@@ -39,4 +47,4 @@ def triage(
         sender_known=contact_for(mail, contacts) is not None,
         mailbox=mailbox,
     )
-    return Triaged(mail.mail_id, result, decision)
+    return Triaged(mail.mail_id, result, decision, problem)

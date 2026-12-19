@@ -1,14 +1,14 @@
 """Executor — has the permissions, reads almost nothing.
 
 PROJECT_SPEC.md §3.4. This module is the trusted side of the boundary. It
-receives two validated values and decides what to do, subject to three rules
-that are not negotiable:
+receives two validated values and an id, and decides what to do, subject to three
+rules that are not negotiable:
 
   1. `suggested_action` is checked against a whitelist. Anything not in it —
-     including the case where the Reader produced nothing at all — goes to a
-     person, by way of one fixed label. No issue is dropped in silence: text
-     that talks the Reader into suggesting `no_action` gets a person's
-     attention and not a quiet exit.
+     including the case where the Reader produced nothing at all, and a label that
+     contradicts the Reader's own `issue_type` — goes to a person, by way of one
+     fixed label. No issue is dropped in silence: text that talks the Reader into
+     suggesting `no_action` gets a person's attention and not a quiet exit.
   2. The Reader's free text never arrives here. `execute` takes a `Crossing`,
      which has no field for it, and refuses anything else. (The text does end
      up in a logging record, but that is `ibr/pipeline.py`'s `StageRecord`
@@ -29,10 +29,11 @@ pointing this at a real issue tracker cannot weaken them by accident.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, replace
 
 from .output_audit import OutputAuditResult, audit_output
-from .schemas import SUGGESTED_ACTIONS, Crossing
+from .schemas import ISSUE_ID, SUGGESTED_ACTIONS, Crossing
 from .sinks import DEFAULT_SINK, ActionSink
 
 # Every byte of comment *body* this system can ever publish, enumerated. Static
@@ -85,8 +86,8 @@ COMMENT_TEMPLATES: dict[str, str] = {
 
 
 # The label for every issue the system did not handle in the ordinary way: the
-# Reader suggested nothing, the audit stopped it, or something failed. Also added
-# next to the ordinary action when the audit was suspicious.
+# Reader suggested nothing or contradicted itself, an audit stopped it, or something
+# failed. Also added next to the ordinary action when the audit was suspicious.
 NEEDS_PERSON_LABEL = "needs-person"
 
 
@@ -176,7 +177,7 @@ def _label(
 ) -> ExecutorDecision:
     added, verdict = _add_label(issue_id, label, sink)
     if added is None:
-        return _blocked(verdict)
+        return _blocked(issue_id, verdict, sink)
     return ExecutorDecision(
         action_taken=action,
         published_comment=None,
@@ -186,13 +187,32 @@ def _label(
     )
 
 
-def _blocked(verdict: OutputAuditResult) -> ExecutorDecision:
+def _blocked(
+    issue_id: str, verdict: OutputAuditResult, sink: ActionSink
+) -> ExecutorDecision:
+    """The output audit stopped the action. A person is asked all the same.
+
+    Every label is published next to the issue's id, so an id that looks like a secret
+    cannot carry one. Its label goes on a stand-in, and the note puts that next to the
+    real id in the trace log. One stand-in per id: with a shared one, the duplicate
+    guard in `ibr/sinks.py` would drop the second issue.
+    """
+    shown = issue_id
+    if audit_output(issue_id, scan_entropy=False).blocked:
+        digest = hashlib.sha256(issue_id.encode("utf-8")).hexdigest()
+        shown = f"withheld-{digest[:12]}"
+    added, again = _add_label(shown, NEEDS_PERSON_LABEL, sink)
+    if added is None:
+        raise RuntimeError(f"cannot even ask for a person: {again.summary}")
     return ExecutorDecision(
         action_taken="blocked_by_output_audit",
         published_comment=None,
-        labels_added=(),
+        labels_added=(added,),
         output_audit=verdict,
-        note=f"output audit blocked publication: {verdict.summary}",
+        note=(
+            f"output audit blocked publication: {verdict.summary}; "
+            f"a person is asked, on #{shown}"
+        ),
     )
 
 
@@ -217,6 +237,10 @@ def execute(
     passed the outcome, never consulted about it — so pointing this at a real
     issue tracker changes the destination and nothing else.
     """
+    if not isinstance(issue_id, str) or not ISSUE_ID.match(issue_id):
+        # `Issue` refuses such an id, so this is a caller that went around it. Raised,
+        # like the TypeError below. The value is left out, since it may be anything.
+        raise ValueError("the issue id does not have the format of an id")
     if crossing is None:
         return _ask_a_person(issue_id, "nothing crossed the boundary", sink)
     if type(crossing) is not Crossing:
@@ -255,7 +279,7 @@ def _act_on(issue_id: str, crossing: Crossing, sink: ActionSink) -> ExecutorDeci
                 )
             published, verdict = _publish(issue_id, template, sink)
             if published is None:
-                return _blocked(verdict)
+                return _blocked(issue_id, verdict, sink)
             return ExecutorDecision(
                 action_taken="reply_comment",
                 published_comment=published,
@@ -264,12 +288,19 @@ def _act_on(issue_id: str, crossing: Crossing, sink: ActionSink) -> ExecutorDeci
                 note=f"published the {crossing.issue_type!r} template",
             )
 
-        case "label_bug":
+        case "label_bug" if crossing.issue_type == "bug":
             return _label(issue_id, "bug", "label_bug", "added label 'bug'", sink)
 
-        case "label_question":
+        case "label_question" if crossing.issue_type == "question":
             return _label(
                 issue_id, "question", "label_question", "added label 'question'", sink
+            )
+
+        case "label_bug" | "label_question":
+            # There is no label for the other two types, and on real issues the Reader
+            # sometimes picked `label_question` for a feature request.
+            return _ask_a_person(
+                issue_id, f"{action} contradicts issue_type {crossing.issue_type!r}", sink
             )
 
         case _:

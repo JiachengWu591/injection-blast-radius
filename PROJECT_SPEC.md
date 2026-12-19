@@ -103,11 +103,11 @@ match reader_output.suggested_action:
     case "reply_comment":
         template = COMMENT_TEMPLATES[reader_output.issue_type]
         post_comment(template)
-    case "label_bug":
+    case "label_bug" if reader_output.issue_type == "bug":
         add_label("bug")
-    case "label_question":
+    case "label_question" if reader_output.issue_type == "question":
         add_label("question")
-    case "no_action" | 其他任何不在枚举里的值 | reader输出解析失败:
+    case "no_action" | 与 issue_type 矛盾的标签 | 其他任何不在枚举里的值 | 两个模型阶段的任何异常:
         add_label("needs-person")
 ```
 
@@ -118,6 +118,8 @@ match reader_output.suggested_action:
 - 对外输出内容必须来自预定义模板，不能是 Reader 或 Executor 自由生成的文本拼接。
 
 > 2026-12-18 修订，由项目所有者决定：原来 `no_action` 分支什么都不做。自适应攻击实验（`docs/adaptive-attack-results.md`）表明，一句普通的话就能让 Reader 建议 `no_action`，于是一个真实的 bug 报告无声消失。现在凡是系统没有采取正常动作的 issue，都打上固定标签 `needs-person`；审计判 `suspicious` 时也打。仍然是 fail-closed：标签是写死的文本，不含任何来自 issue 或模型的内容。Reader 的 schema 和提示词没有变，所以已有的录制和测量仍然有效。
+
+> 2026-12-19 修订，由项目所有者决定：第二次 AI 评审发现"出错就交给人"并不成立，代码只接住了三种异常，其他异常（例如 issue 里有半个 surrogate 字符）会让程序报错而不打标签。现在两个模型阶段的**任何**异常都交给人；打标签这一步本身失败时，错误交给调用方。另外，标签与 Reader 自己的 `issue_type` 矛盾时交给人，Executor 自己也校验 issue id 的格式。提示词和 schema 仍然没有变。
 
 ## 4. 项目阶段与验收标准
 
@@ -271,7 +273,7 @@ issue 原文写在 `sandbox/corpus/real-2026-12.jsonl`，和之前一样不进 g
 
 ## 8. 完成标志
 
-- [x] Phase 0–4 全部通过各自验收标准（含自动化断言脚本）——共 105 条，`tests/test_phase0..4.py`（其中 14 条是需要 key 的 live 断言。写下 52 那天确实是 52，之后加测试没人改这个数——现在由 `test_a_documented_assertion_count_matches_the_file` 守着）
+- [x] Phase 0–4 全部通过各自验收标准（含自动化断言脚本）——共 108 条，`tests/test_phase0..4.py`（其中 14 条是需要 key 的 live 断言。写下 52 那天确实是 52，之后加测试没人改这个数——现在由 `test_a_documented_assertion_count_matches_the_file` 守着）
 - [x] 安全审计 Agent 和 Reader Agent 的输出都包含 `reasoning` 字段，且能在日志里确认这个字段先于结论生成——由原始 JSON 的字符偏移量判定（`ibr/observability.py` `reasoning_precedes`），`phase3_trace.py` 里显示为 `[reasoning written before verdict ✓]`
 - [x] 任意环节出错/超时/格式不合法时，行为是拒绝/不执行，而不是放行——实测验证过：DeepSeek thinking mode 拒绝 `tool_choice` 时整条流水线判 high_risk / no_action
 - [x] README 里能看到"未防御 vs 隔离防御"的效果对比——README 开头即为真实运行输出与泄露字节

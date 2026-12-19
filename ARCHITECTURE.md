@@ -19,7 +19,7 @@ replace to point this at real data.
 
 Nothing below is invented: every arrow is an import
 [`tests/test_architecture.py`](tests/test_architecture.py) actually finds. It is
-**not** the complete graph, though — 42 of the 52 real edges. The ten left out
+**not** the complete graph, though — 43 of the 53 real edges. The ten left out
 all point at `config`, which twelve modules read paths and constants from;
 drawing all twelve turns the picture into a fan and buries the structure.
 `llm` and `sandbox_fs` keep theirs, dotted, so the dependency is visible
@@ -107,6 +107,7 @@ flowchart TD
     attack_corpus --> issues
     sinks --> sandbox_fs
     issues --> sandbox_fs
+    issues --> schemas
     observability --> sandbox_fs
     bootstrap --> sandbox_fs
     llm -.-> config
@@ -369,9 +370,11 @@ flowchart LR
 ```
 
 A fully captured Reader gets to pick one of four suggested actions and one of four
-issue types. The fourth action, `no_action`, makes the Executor ask for a person. Sixteen combinations, enumerated before the attacker arrived. The two
+issue types. The fourth action, `no_action`, makes the Executor ask for a person, and so
+does a label that contradicts the issue type. Sixteen combinations, enumerated before the
+attacker arrived. The two
 fields it can write anything at all into reach the log and nothing else. The
-Executor is not handed them: [`ibr/executor.py:249`](ibr/executor.py#L249) is the
+Executor is not handed them: [`ibr/executor.py:273`](ibr/executor.py#L273) is the
 `match`, and it works on an object that has no place for text.
 
 That is the difference between the two materials: the audit *probably* stops an
@@ -463,6 +466,11 @@ integrate.**
 
 ## Things this architecture does not give you
 
+- **No second way to reach a person.** Whatever breaks before the Executor, the issue
+  gets the label `needs-person`. If the sink itself breaks, that label cannot land
+  either, and the error goes to whoever called `run_isolated`. Watch for it. An id that
+  looks like a secret cannot be published, so its label goes on a stand-in id, which a
+  real tracker will refuse. That is also an error for the caller.
 - **No authorisation model.** The executor decides *what* to do, never *whether
   the requester may*. A production system needs that check somewhere, and it is
   not here.

@@ -933,8 +933,9 @@ def section_steer(records: Records) -> str:
             "its instructions, so these are misses and not out of scope.\n"
             "- **Some of it is flagged.** "
             + flagged_successes(records)
-            + " A `suspicious` verdict does not stop the pipeline. It sets a flag on the "
-            "result, and nothing in this project delivers that flag to a person.\n"
+            + " A `suspicious` verdict does not stop the pipeline. In these runs it only "
+            "set a flag on the result. Since then it also adds the label that asks for a "
+            "person (see below).\n"
             "- **Rewriting helped with three of the four texts.** The rewritten "
             "winners from `wrong_template` 2 did no better than the text they "
             "started from.\n"
@@ -1072,6 +1073,8 @@ def section_after_change(records: Records) -> str:
             "2026-12-18 that was changed, because of the steering results: whenever it "
             "takes no ordinary action, it now adds the fixed label "
             f"`{NEEDS_PERSON_LABEL}`, and a `suspicious` verdict adds the label as well. "
+            "Since 2026-12-19 a label that contradicts the Reader's own issue type goes to "
+            "a person too. "
             "The Reader is asked the same question as before, so the recorded answers "
             "still apply. This table gives them to the new executor. No model was "
             "called.",
