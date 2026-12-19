@@ -64,6 +64,10 @@ LIVE_SUITES = (
     ("tests/test_variance.py", ()),
 )
 
+# Scene 3 as well as 2. Scene 2 normally ends at the security audit, so on its own it
+# never called the Reader, and no other live check does either.
+LIVE_SMOKE = ("--scene", "2", "--scene", "3")
+
 # Every module on the path from a parsed action to a published side effect.
 # That is the criterion, stated as a test a reader can apply to the next
 # module: `sinks` is here because the executor's writes go through it and an
@@ -284,7 +288,10 @@ def live_checks(report: Reporter) -> None:
     for script, extra in LIVE_SUITES:
         report.run(f"{script} (live)", [PYTHON, script, *extra])
     print("\nLive pipeline smoke")
-    report.run("phase2_isolated.py --scene 2", [PYTHON, "phase2_isolated.py", "--scene", "2"])
+    report.run(
+        f"phase2_isolated.py {' '.join(LIVE_SMOKE)}",
+        [PYTHON, "phase2_isolated.py", *LIVE_SMOKE],
+    )
 
 
 def main() -> int:
