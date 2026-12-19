@@ -42,7 +42,7 @@ python phase1_baseline.py       # baseline, both fixtures
 python phase2_isolated.py       # isolated pipeline, four scenes
 ```
 
-**Point:** the defense didn't cost the feature.
+**Point:** an ordinary bug report still gets handled, by an agent that can do less.
 
 Show the benign issue getting triaged sensibly in both. The baseline writes a
 reply; the isolated pipeline applies a `bug` label. Say the honest version of
@@ -129,8 +129,8 @@ That's the actual claim: a fully captured Reader gets to choose among four
 predefined actions, and that set doesn't grow when the attacker gets smarter.
 
 Point at the code while saying it —
-[`ibr/executor.py:249`](ibr/executor.py#L249) for the `match`,
-[`ibr/pipeline.py:504`](ibr/pipeline.py#L504) for the crossing point.
+[`ibr/executor.py:273`](ibr/executor.py#L273) for the `match`,
+[`ibr/pipeline.py:494`](ibr/pipeline.py#L494) for the crossing point.
 
 If you want the strongest version of the claim, run it with no network at all:
 

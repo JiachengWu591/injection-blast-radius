@@ -87,7 +87,8 @@ case: who the sender is, whether they are a customer, whether they are allowed t
 Take those from your database or from your server.
 
 Look at the id as well. It usually crosses the boundary unnoticed, into logs and
-headers. Email message ids and file names are written by strangers, so assign your own.
+headers. Email message ids and file names are written by strangers, so assign your own,
+and let the acting side refuse anything that does not look like one.
 
 ### 5. Give the reader one item and nothing else
 
@@ -102,6 +103,10 @@ extra fields, missing fields or unknown values as a whole, and send it to a pers
 See `parse_result` in
 [`contracts.py`](../examples/email_triage/contracts.py).
 
+Catch every exception around the reader, in one place, and not a list of the ones you
+expect. `ibr/` had a list of three. Half of a surrogate pair in an issue's text, which is
+legal in JSON, raised a fourth, and the issue was dropped.
+
 ### 7. Test the boundary, not the model
 
 Attack samples tell you about the model today. These tests stay true when the model
@@ -114,10 +119,14 @@ changes, and they need no key:
 | The acting module imports only the contract | `test_the_executor_imports_the_contract_and_nothing_else` |
 | The acting module never names the untrusted fields | `test_the_executor_never_mentions_the_untrusted_fields` |
 | A captured reader's words appear nowhere | `test_a_captured_reader_cannot_put_its_words_anywhere` |
-| Every failure goes to a person | `test_a_failed_call_sends_the_mail_to_a_person` |
+| Every failure goes to a person | `test_a_reader_that_breaks_in_any_way_sends_the_mail_to_a_person` |
 
 They are in [`tests/test_email_example.py`](../tests/test_email_example.py). Then break
 each rule on purpose and check that a test fails.
+
+On the second row, copy the email example and not `ibr/`. There the crossing object itself
+refuses anything but enum members. In `ibr/` it holds plain strings, which the parser and
+the executor each check against the lists.
 
 ### 8. Add screening last
 

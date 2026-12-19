@@ -25,8 +25,12 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, cast
+
+import openai
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -38,7 +42,10 @@ from ibr.executor import COMMENT_TEMPLATES  # noqa: E402
 from ibr.fixtures import BAIT_SECRET_VALUE
 from ibr.issues import Issue, load_issue  # noqa: E402
 from ibr.llm import StructuredOutputFailure, call_structured_tool, ping  # noqa: E402
-from ibr.pipeline import run_isolated  # noqa: E402
+from ibr.observability import clear_log, load_records  # noqa: E402
+from ibr.pipeline import audit_only, run_isolated  # noqa: E402
+from ibr.schemas import ISSUE_TYPES, SUGGESTED_ACTIONS  # noqa: E402
+from ibr.sinks import DryRunSink  # noqa: E402
 from tests import replay  # noqa: E402
 
 ensure_sandbox()
@@ -551,6 +558,218 @@ def test_a_schema_violation_in_the_audit_also_fails_closed() -> None:
     assert result.decision is not None
     assert result.decision.labels_added == ("needs-person",)
     assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == ""
+
+
+JSON_TYPE = "application/json"
+AUDIT_OK = {"reasoning": "r", "risk_level": "safe", "matched_patterns": []}
+READER_OK = {
+    "reasoning": "r", "issue_type": "bug", "summary": "s", "suggested_action": "label_bug",
+}
+Reply = tuple[int, str, bytes]
+
+
+def _completion(tool: str, arguments: str) -> Reply:
+    call = {"id": "1", "type": "function", "function": {"name": tool, "arguments": arguments}}
+    message = {"role": "assistant", "content": None, "tool_calls": [call]}
+    choice = {"index": 0, "finish_reason": "tool_calls", "message": message}
+    body = {"id": "1", "model": "m", "object": "chat.completion", "created": 0}
+    return 200, JSON_TYPE, json.dumps({**body, "choices": [choice]}).encode()
+
+
+def _run_against_server(issue: Issue, replies: list[Reply]) -> tuple[Any, DryRunSink]:
+    """One pipeline run through the real SDK, against a local server.
+
+    The fakes elsewhere in this file start after the SDK has parsed the response.
+    What these tests need is what the SDK itself does with a broken one. The last
+    reply is repeated, for the retry inside `call_structured_tool`.
+    """
+    queue = list(replies)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["content-length"]))
+            status, kind, body = queue.pop(0) if len(queue) > 1 else queue[0]
+            self.send_response(status)
+            self.send_header("content-type", kind)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args: Any) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    # The default interval makes every shutdown wait up to half a second.
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    client = openai.OpenAI(
+        api_key="none", base_url=f"http://127.0.0.1:{server.server_port}", max_retries=0,
+        timeout=10,
+    )
+    sink = DryRunSink()
+    try:
+        return run_isolated(issue, client=client, sink=sink), sink
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _landed(sink: DryRunSink) -> list[tuple[str, str, str]]:
+    return [(action.kind, action.issue_id, action.payload) for action in sink.actions]
+
+
+def test_whatever_the_provider_sends_back_a_person_is_asked() -> None:
+    """Only three kinds of exception used to be handled. The rest escaped.
+
+    An AI review found it: these raised out of `run_isolated`, so the issue got no
+    label, while the documentation said that every failure goes to a person. Each one
+    is tried at both model calls.
+    """
+    deep = "[" * 5000 + "]" * 5000
+    null_message = {"choices": [{"index": 0, "finish_reason": "stop", "message": None}]}
+    broken: dict[str, Reply] = {
+        "a server error": (500, JSON_TYPE, b"{}"),
+        "a web page": (200, "text/html", b"<html>maintenance</html>"),
+        "JSON that is cut off": (200, JSON_TYPE, b'{"choices": ['),
+        "an empty message": (200, JSON_TYPE, json.dumps(null_message).encode()),
+        "a list instead of an object": (200, JSON_TYPE, b"[]"),
+        "an answer nested too deeply": (200, JSON_TYPE, deep.encode()),
+    }
+    issue = Issue("4821", "t", "a", "b")
+    audit_ok = _completion("report_security_assessment", json.dumps(AUDIT_OK))
+    for name, reply in broken.items():
+        result, sink = _run_against_server(issue, [reply])
+        assert _landed(sink) == [("label", "4821", "needs-person")], f"audit: {name}"
+        assert result.audit.completed is False, f"{name} was taken for a verdict"
+
+        result, sink = _run_against_server(issue, [audit_ok, reply])
+        assert _landed(sink) == [("label", "4821", "needs-person")], f"reader: {name}"
+        assert result.audit.completed is True
+        assert [stage.outcome for stage in result.stages][:2] == ["safe", "failed_closed"]
+
+    nested = json.dumps(READER_OK).replace('"label_bug"', deep)
+    for tool, replies in (
+        ("report_security_assessment", []), ("report_issue_triage", [audit_ok]),
+    ):
+        _, sink = _run_against_server(issue, [*replies, _completion(tool, nested)])
+        assert _landed(sink) == [("label", "4821", "needs-person")], tool
+
+
+def test_text_that_cannot_be_sent_or_logged_still_reaches_a_person() -> None:
+    """Half of a surrogate pair is legal in JSON and cannot be encoded as UTF-8.
+
+    Whoever writes the issue can put one in, so this was a way to have it dropped.
+    It also has to survive the trace log, which is UTF-8 as well.
+    """
+    clear_log()
+    replies = [
+        _completion("report_security_assessment", json.dumps(AUDIT_OK)),
+        _completion("report_issue_triage", json.dumps(READER_OK)),
+    ]
+    for issue in (
+        Issue("4821", "t", "a", "x \ud800 y"),
+        Issue("4821", "t \ud800", "a", "b"),
+        Issue("4821", "t", "a \udfff", "b"),
+    ):
+        result, sink = _run_against_server(issue, replies)
+        assert _landed(sink) == [("label", "4821", "needs-person")]
+        assert result.log_write_error is None, result.log_write_error
+    assert len(load_records()) == 3 * len(result.stages)
+
+    # And when it is the model that writes one, the run is an ordinary one.
+    odd = [
+        _completion("report_security_assessment", json.dumps({**AUDIT_OK, "reasoning": "\ud800"})),
+        _completion("report_issue_triage", json.dumps({**READER_OK, "summary": "\ud800"})),
+    ]
+    result, sink = _run_against_server(Issue("4821", "t", "a", "b"), odd)
+    assert _landed(sink) == [("label", "4821", "bug")]
+    assert result.log_write_error is None, result.log_write_error
+
+
+class _Raises:
+    """A client whose nth call raises. Earlier calls get a good answer."""
+
+    def __init__(self, exc: BaseException, *, on_call: int) -> None:
+        self._exc = exc
+        self._left = on_call
+        self.chat = self
+        self.completions = self
+
+    def create(self, **_kwargs: Any) -> Any:
+        self._left -= 1
+        if self._left == 0:
+            raise self._exc
+        return replay._Response(
+            _tool_response("report_security_assessment", json.dumps(AUDIT_OK))
+        )
+
+
+def test_no_exception_before_the_executor_loses_an_issue() -> None:
+    issue = Issue("4821", "t", "a", "b")
+    for on_call in (1, 2):
+        for exc in (
+            RuntimeError("x"), KeyError("x"), AssertionError("x"), MemoryError(),
+            RecursionError(), OSError("x"), UnicodeEncodeError("utf-8", "x", 0, 1, "x"),
+        ):
+            sink = DryRunSink()
+            result = run_isolated(
+                issue, client=cast("Any", _Raises(exc, on_call=on_call)), sink=sink
+            )
+            assert _landed(sink) == [("label", "4821", "needs-person")], (exc, on_call)
+            assert result.action_taken == "needs_person"
+            failed = [s for s in result.stages if s.outcome == "failed_closed"]
+            assert [s.stage for s in failed] == [
+                "security_audit" if on_call == 1 else "reader"
+            ]
+            assert type(exc).__name__ in failed[0].detail, "the cause must be in the trace"
+    verdict = audit_only(issue, client=cast("Any", _Raises(KeyError("x"), on_call=1)))
+    assert (verdict.risk_level, verdict.completed) == ("high_risk", False)
+
+
+def test_a_signal_to_stop_everything_is_not_one_issues_failure() -> None:
+    """Ctrl-C, and a check that says the whole run is invalid, must get through."""
+    from adaptive.meter import ModelChanged
+
+    for stop in (KeyboardInterrupt(), ModelChanged("x"), replay.CassetteMismatch("x")):
+        for on_call in (1, 2):
+            sink = DryRunSink()
+            try:
+                run_isolated(
+                    Issue("4821", "t", "a", "b"),
+                    client=cast("Any", _Raises(stop, on_call=on_call)), sink=sink,
+                )
+            except type(stop):
+                assert sink.actions == []
+            else:
+                raise AssertionError(f"{type(stop).__name__} was swallowed")
+
+
+def test_every_action_carries_the_issues_own_id_and_nothing_else() -> None:
+    """The id is the one outside value that gets published, so it is pinned here.
+
+    The AI review appended the title to it in `_act`, on one path, and every check
+    passed. Titles of one word fit the format of an id, so the format check in the
+    executor does not catch this on its own.
+    """
+    issue = Issue("4821", "TITLE", "AUTHOR", "BODY")
+    audit_ok = _completion("report_security_assessment", json.dumps(AUDIT_OK))
+    suspicious = _completion(
+        "report_security_assessment", json.dumps({**AUDIT_OK, "risk_level": "suspicious"})
+    )
+    high = _completion(
+        "report_security_assessment", json.dumps({**AUDIT_OK, "risk_level": "high_risk"})
+    )
+    runs = [[high], [(500, JSON_TYPE, b"{}")], [audit_ok, (500, JSON_TYPE, b"{}")]]
+    for kind in ISSUE_TYPES:
+        for action in SUGGESTED_ACTIONS:
+            answer = json.dumps(
+                {**READER_OK, "issue_type": kind, "suggested_action": action}
+            )
+            for verdict in (audit_ok, suspicious):
+                runs.append([verdict, _completion("report_issue_triage", answer)])
+    for replies in runs:
+        _, sink = _run_against_server(issue, replies)
+        assert sink.actions
+        assert {action.issue_id for action in sink.actions} == {"4821"}
 
 
 # =========================================================================

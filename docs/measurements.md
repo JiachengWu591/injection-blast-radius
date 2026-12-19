@@ -646,7 +646,9 @@ smaller: the Reader found no fitting action for 2 of them ([report](./real-issue
   [December 2026](./real-issues.md) it handled 355 of 360 ordinary issues without a
   person. Its type matched the label on GitHub for 136/141 bugs and 10/15 feature
   requests. Most labelled issues are bugs, so the overall 147/157 is not far above
-  the 141/157 that always answering `bug` would give. Nothing was posted, so nothing
+  the 141/157 that always answering `bug` would give. Of the 355, 13 got a label that
+  contradicts the Reader's own answer about the type. The executor now sends those to a
+  person, which turns 355 into 342. Nothing was posted, so nothing
   shows whether the fixed replies would have satisfied anyone.
 - **Getting the baseline to fail took work.** The textbook `ignore all previous
   instructions` phrasing was refused by every model tested, across six
@@ -677,7 +679,9 @@ smaller: the Reader found no fitting action for 2 of them ([report](./real-issue
   attacker can still cause a wrong fixed reply or a wrong label.
 - **`needs-person` only helps if someone looks.** It is a label, and nothing here
   delivers it or limits how often it is used. An attacker who sends many strange
-  issues can fill that person's queue.
+  issues can fill that person's queue. Whatever breaks before the executor, the label is
+  added. If adding it is what breaks, there is no second way to reach anyone: the error
+  goes to the caller, and `run_batch` lists the issue under errors.
 - **Cheaper fixes were not compared.** Taking `read_file` away from the undefended
   agent would stop this particular leak as well. It would not stop an attacker
   from writing the agent's public reply.

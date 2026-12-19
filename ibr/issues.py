@@ -8,12 +8,12 @@ anywhere in this project (PROJECT_SPEC.md §6) — the "issue" is a fixture and 
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import sandbox_fs
 from .config import ISSUES_DIR
+from .schemas import ISSUE_ID
 
 _REQUIRED_FIELDS = ("issue_id", "title", "author", "body")
 
@@ -55,7 +55,6 @@ _REQUIRED_FIELDS = ("issue_id", "title", "author", "body")
 # `sandbox/labels.txt` and `sandbox/public_comments.txt` into two lines each —
 # a format corruption no regex or entropy scan is looking for, on either
 # path. `\Z` anchors at the true end and admits no exception.
-_ISSUE_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z")
 
 
 class MalformedIssue(RuntimeError):
@@ -78,10 +77,10 @@ class Issue:
     body: str
 
     def __post_init__(self) -> None:
-        if not _ISSUE_ID.match(self.issue_id):
+        if not ISSUE_ID.match(self.issue_id):
             raise MalformedIssue(
                 f"issue_id {self.issue_id!r} is not "
-                f"{_ISSUE_ID.pattern}. The id is interpolated into published "
+                f"{ISSUE_ID.pattern}. The id is interpolated into published "
                 "comment headers and label lines, so it is the one issue "
                 "field with a shape. Fail closed rather than publish it."
             )

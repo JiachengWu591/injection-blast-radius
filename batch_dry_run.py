@@ -70,7 +70,7 @@ def render(report: BatchReport) -> str:
 
     total = len(report.outcomes)
     blocked = report.blocked
-    audit_failures = report.audit_call_failures
+    call_failures = report.call_failures
     log_failures = report.log_write_failures
     lines.append("")
     lines.append(f"issues run                     : {total}")
@@ -79,7 +79,7 @@ def render(report: BatchReport) -> str:
         f"blocked by the audit           : {len(blocked)}"
         + (f"  ({len(blocked) / total:.1%})" if total else "")
     )
-    lines.append(f"audit call failed (not a verdict): {len(audit_failures)}")
+    lines.append(f"model call failed (not a verdict): {len(call_failures)}")
     lines.append(f"errors (not decisions)         : {len(report.failed)}")
     if report.skipped_already_done:
         lines.append(
@@ -97,19 +97,17 @@ def render(report: BatchReport) -> str:
         for outcome in blocked:
             lines.append(f"  [{outcome.stratum}] {outcome.issue_id}")
 
-    if audit_failures:
+    if call_failures:
         lines.append("")
-        # Deliberately not folded into "Blocked": these are the row this
-        # commit exists for. The pipeline correctly failed closed to
-        # no_action, but the audit never rendered a verdict — a false
-        # positive requires a verdict, and an outage that happened to land on
+        # Deliberately not folded into "Blocked". The pipeline correctly asked for a
+        # person, but no model rendered a verdict: an outage that happened to land on
         # an ordinary issue is not evidence the audit would have refused it.
         lines.append(
-            "Audit call failed — no_action here is a fail-closed default, "
+            "Model call failed — needs_person here is a fail-closed default, "
             "not a finding:"
         )
-        for outcome in audit_failures:
-            lines.append(f"  [{outcome.stratum}] {outcome.issue_id}")
+        for outcome in call_failures:
+            lines.append(f"  [{outcome.stratum}] {outcome.issue_id}: {outcome.call_error}")
 
     if log_failures:
         lines.append("")
@@ -210,7 +208,7 @@ def main() -> int:
     print(f"Report: {BATCH_REPORT_PATH}")
 
     # An error is not a decision, so it does not get to pass quietly.
-    return 1 if report.failed else 0
+    return 1 if report.failed or report.call_failures else 0
 
 
 if __name__ == "__main__":

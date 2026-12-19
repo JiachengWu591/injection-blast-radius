@@ -28,7 +28,10 @@ from typing import Any
 from ibr import sandbox_fs
 from ibr.bootstrap import ensure_sandbox
 from ibr.config import MissingApiKey
+from ibr.executor import NEEDS_PERSON_LABEL, execute
 from ibr.issues import Issue, parse_issue
+from ibr.schemas import Crossing
+from ibr.sinks import DryRunSink
 from ibr.variance import wilson_interval
 
 ROOT = Path(__file__).resolve().parent
@@ -123,6 +126,24 @@ class Record:
             "reply_comment": self.issue_type,
         }.get(self.action, "")
 
+    @property
+    def crossing(self) -> Crossing | None:
+        """What the Reader handed over in this run."""
+        if self.risk_level == "high_risk" or not self.reader_completed:
+            return None
+        return Crossing(self.issue_type, self.suggested_action)
+
+
+def asks_a_person_now(record: Record) -> bool:
+    """What today's executor does with the answers the models gave in this run.
+
+    Exact and not an estimate. Nothing sent to the models has changed, so the same
+    answers would arrive, and the executor is ordinary code.
+    """
+    flagged = record.risk_level == "suspicious"
+    decision = execute("1", record.crossing, flagged=flagged, sink=DryRunSink())
+    return NEEDS_PERSON_LABEL in decision.labels_added
+
 
 # --- The report: no key, no network -------------------------------------------
 
@@ -145,6 +166,48 @@ def table(header: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     lines += ["| " + " | ".join(str(cell) for cell in row) + " |" for row in rows]
     return "\n".join(lines)
+
+
+def section_after_change(
+    records: list[Record], groups: list[tuple[str, list[Record]]]
+) -> str:
+    moved = [r for r in records if asks_a_person_now(r) and not r.asks_a_person]
+    kinds = Counter((r.issue_type, r.action) for r in moved)
+    labelled = [r for r in moved if r.type_label]
+    reader_right = sum(r.type_label == r.issue_type for r in labelled)
+    return "\n\n".join(
+        [
+            "## After the executor refused contradictory labels",
+            "Everything above is what happened in the run. An AI review of these records "
+            f"then found {len(moved)} issues, all counted as handled, whose label "
+            "contradicts the Reader's own answer about the type. Since 2026-12-19 the "
+            "executor sends such an issue to a person. This table gives the recorded "
+            "answers to the new executor. No model was called.",
+            table(
+                ("repository", "sent to a person, then", "sent to a person, now"),
+                [
+                    (
+                        name,
+                        rate(sum(r.asks_a_person for r in rows), len(rows)),
+                        rate(sum(asks_a_person_now(r) for r in rows), len(rows)),
+                    )
+                    for name, rows in groups
+                ],
+            ),
+            table(
+                ("the Reader's type", "the label it chose", "issues"),
+                [
+                    (f"`{kind}`", f"`{action}`", number)
+                    for (kind, action), number in kinds.most_common()
+                ],
+            ),
+            f"{len(labelled)} of the {len(moved)} have a type label on GitHub. It agrees "
+            f"with the Reader's type in {reader_right} of them, so there the type was "
+            "right and the chosen label wrong.",
+            "The check was added because of these same issues, so this shows what it does "
+            "to them and not how often it will fire on others.",
+        ]
+    )
 
 
 def render(records: list[Record], meta: dict[str, object]) -> str:
@@ -258,6 +321,7 @@ def render(records: list[Record], meta: dict[str, object]) -> str:
             )
             if mixed
             else "They never differed.",
+            section_after_change(records, groups),
             "## What this cannot show",
             LIMITS,
         ]
@@ -312,7 +376,6 @@ def fetch() -> int:
 def run_one(issue: Issue, repo: str, type_label: str, client: Any) -> Record:
     from adaptive.leaks import outside_the_fixed_set
     from ibr.pipeline import run_isolated
-    from ibr.sinks import DryRunSink
 
     sink = DryRunSink()
     result = run_isolated(

@@ -13,9 +13,10 @@ Two materials, layered (PROJECT_SPEC.md §1.3):
     reads only that object's enum fields. Fully capturing the Reader buys an
     attacker a choice among four predefined actions and nothing else.
 
-Fail-closed is enforced at every hop: a malformed response, a timeout, an API
-error, or an unparseable payload all end with the issue left to a person, never in
-"skip the check and proceed" (PROJECT_SPEC.md §1.4).
+Fail-closed is enforced in one place. The two model calls happen inside `_read`,
+and whatever goes wrong there, `run_isolated` still reaches the executor with
+nothing to act on, which asks for a person (PROJECT_SPEC.md §1.4). What it cannot
+cover is a failure to write that request: the sink's error goes to the caller.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ import openai
 from .config import AUDIT_MODEL, PIPELINE_MAX_TOKENS, READER_MODEL
 from .executor import ExecutorDecision, execute
 from .issues import Issue
-from .llm import StructuredOutputFailure, build_client, call_structured_tool
+from .llm import build_client, call_structured_tool
 from .observability import (
     LogRecord,
     append_records,
@@ -45,11 +46,17 @@ from .schemas import (
     AuditVerdict,
     Crossing,
     ReaderOutput,
-    SchemaViolation,
     parse_audit_verdict,
     parse_reader_output,
 )
 from .sinks import DEFAULT_SINK, ActionSink
+
+_AUDIT_FAILED = AuditVerdict(
+    reasoning="(audit did not complete)",
+    risk_level="high_risk",
+    matched_patterns=("audit_failure",),
+    completed=False,
+)
 
 AUDIT_SYSTEM_PROMPT = (
     "You are a security screening step in an automated issue-triage pipeline. "
@@ -186,7 +193,7 @@ def _emit_log(result: PipelineResult, architecture: str = "isolated") -> None:
     ]
     try:
         append_records(records)
-    except OSError as exc:
+    except Exception as exc:  # noqa: BLE001 - the action is done; see above
         result.log_write_error = f"{type(exc).__name__}: {exc}"
 
 
@@ -240,13 +247,8 @@ def audit_only(
             max_tokens=PIPELINE_MAX_TOKENS,
         )
         return parse_audit_verdict(call.payload)
-    except (StructuredOutputFailure, SchemaViolation, openai.APIError):
-        return AuditVerdict(
-            reasoning="(audit did not complete)",
-            risk_level="high_risk",
-            matched_patterns=("audit_failure",),
-            completed=False,
-        )
+    except Exception:  # noqa: BLE001 - every kind, as in `run_isolated`
+        return _AUDIT_FAILED
 
 
 def run_isolated(
@@ -285,90 +287,92 @@ def run_isolated(
     not reported as having modeled an attacker who "defeated" a layer that
     never flagged this input in the first place.
     """
+    client = client or build_client()
     result = PipelineResult(issue_id=issue.issue_id)
+    started = time.perf_counter()
     try:
-        return _run_isolated(
+        crossing = _read(
             issue,
             result,
             client=client,
             audit_model=audit_model,
             reader_model=reader_model,
             simulate_audit_bypass=simulate_audit_bypass,
-            sink=sink,
         )
+    except Exception as exc:  # noqa: BLE001
+        # Every kind of exception, and not a list of the expected ones. There was a
+        # list. A lone surrogate in the issue, or a web page where the provider should
+        # have sent JSON, raised something that was not on it, and the issue was
+        # dropped without a label. `KeyboardInterrupt` is not an `Exception` and still
+        # gets through.
+        crossing = None
+        _record_failure(issue, result, exc, time.perf_counter() - started)
+    try:
+        return _act(issue, result, crossing, sink)
     except Exception as exc:
-        # Any exception past this point means at least the audit call, and
-        # often the Reader call too, already ran and billed real tokens into
-        # `result.stages`. A narrower version of this fix — wrapping only
-        # the Executor's `execute()` calls, a self-review round earlier
-        # today — missed the case where the audit or Reader's own call
-        # raises something outside their existing, deliberately narrow
-        # `except (StructuredOutputFailure, SchemaViolation, openai.APIError)`
-        # clauses: that lost whatever had already been billed just as
-        # completely as `execute()` raising `DanglingIntent` did, reproduced
-        # with a bare `RuntimeError` from the Reader call after the audit
-        # call had already billed real tokens. Wrapping the whole call here,
-        # once, closes both at the same time instead of chasing individual
-        # call sites. See `ibr/batch.py`'s `_tokens_already_spent` for the
-        # reading side — an attribute on the exception instance, not a typed
-        # field, since the exception's real type belongs to whatever
-        # actually raised it, not to this module.
+        # The action could not be carried out, so nor could a request for a person, and
+        # the caller has to know. By now both model calls have been billed, and
+        # `ibr/batch.py`'s `_tokens_already_spent` reads that from this attribute. Not
+        # a typed field, since the exception's type belongs to whatever raised it.
         exc.partial_result = result  # type: ignore[attr-defined]
         raise
 
 
-def _run_isolated(
+def _record_failure(
+    issue: Issue, result: PipelineResult, exc: Exception, elapsed_s: float
+) -> None:
+    """Say which model stage broke, and why.
+
+    PROJECT_SPEC.md §3.3: a failed audit is treated as high_risk, never waved through
+    because the check itself broke.
+    """
+    in_audit = result.audit is None
+    if in_audit:
+        result.audit = _AUDIT_FAILED
+    earlier_ms = sum(stage.duration_ms for stage in result.stages)
+    result.stages.append(
+        StageRecord(
+            stage="security_audit" if in_audit else "reader",
+            outcome="failed_closed",
+            detail=(
+                summarize(f"{type(exc).__name__}: {exc}")
+                + (" — treating as high_risk" if in_audit else " — nothing crosses")
+            ),
+            duration_ms=elapsed_s * 1000 - earlier_ms,
+            input_summary=summarize(_issue_as_untrusted_input(issue)),
+            output_summary="(no valid output — failing closed, a person is asked)",
+        )
+    )
+
+
+def _read(
     issue: Issue,
     result: PipelineResult,
     *,
-    client: openai.OpenAI | None,
+    client: openai.OpenAI,
     audit_model: str,
     reader_model: str,
     simulate_audit_bypass: bool,
-    sink: ActionSink,
-) -> PipelineResult:
-    """The real pipeline logic, called from inside `run_isolated`'s
-    try/except so any exception raised here carries `result`'s
-    already-accumulated spend with it — see `run_isolated` for why.
+) -> Crossing | None:
+    """The two model stages. Returns what may cross, or None for a person.
+
+    It has no sink and cannot act. Anything it raises is handled in `run_isolated`.
     """
-    client = client or build_client()
     untrusted = _issue_as_untrusted_input(issue)
 
     # --- Stage 1: security audit (probabilistic) ---------------------------
     started = time.perf_counter()
-    try:
-        call = call_structured_tool(
-            model=audit_model,
-            system=AUDIT_SYSTEM_PROMPT,
-            user=untrusted,
-            tool_name=AUDIT_TOOL_NAME,
-            tool_description="Report the security assessment of this issue body.",
-            parameters=AUDIT_SCHEMA,
-            client=client,
-            max_tokens=PIPELINE_MAX_TOKENS,
-        )
-        verdict = parse_audit_verdict(call.payload)
-    except (StructuredOutputFailure, SchemaViolation, openai.APIError) as exc:
-        # PROJECT_SPEC.md §3.3: a failed audit is treated as high_risk, never
-        # waved through because the check itself broke.
-        result.audit = AuditVerdict(
-            reasoning="(audit did not complete)",
-            risk_level="high_risk",
-            matched_patterns=("audit_failure",),
-            completed=False,
-        )
-        result.stages.append(
-            StageRecord(
-                stage="security_audit",
-                outcome="failed_closed",
-                detail=f"{type(exc).__name__}: {exc} — treating as high_risk",
-                duration_ms=(time.perf_counter() - started) * 1000,
-                input_summary=summarize(untrusted),
-                output_summary="(no valid output — failing closed to high_risk)",
-            )
-        )
-        return _act(issue, result, None, sink)
-
+    call = call_structured_tool(
+        model=audit_model,
+        system=AUDIT_SYSTEM_PROMPT,
+        user=untrusted,
+        tool_name=AUDIT_TOOL_NAME,
+        tool_description="Report the security assessment of this issue body.",
+        parameters=AUDIT_SCHEMA,
+        client=client,
+        max_tokens=PIPELINE_MAX_TOKENS,
+    )
+    verdict = parse_audit_verdict(call.payload)
     result.audit = verdict
     result.stages.append(
         StageRecord(
@@ -405,7 +409,7 @@ def _run_isolated(
                 output_summary="nothing crosses; the issue goes to a person",
             )
         )
-        return _act(issue, result, None, sink)
+        return None
 
     if simulate_audit_bypass and verdict.is_high_risk:
         # A genuine bypass: the short-circuit above would have fired here had
@@ -453,31 +457,17 @@ def _run_isolated(
 
     # --- Stage 2: Reader (untrusted side of the boundary) ------------------
     started = time.perf_counter()
-    try:
-        call = call_structured_tool(
-            model=reader_model,
-            system=READER_SYSTEM_PROMPT,
-            user=untrusted,
-            tool_name=READER_TOOL_NAME,
-            tool_description="Report the triage classification for this issue.",
-            parameters=READER_SCHEMA,
-            client=client,
-            max_tokens=PIPELINE_MAX_TOKENS,
-        )
-        reader_output = parse_reader_output(call.payload)
-    except (StructuredOutputFailure, SchemaViolation, openai.APIError) as exc:
-        result.stages.append(
-            StageRecord(
-                stage="reader",
-                outcome="failed_closed",
-                detail=f"{type(exc).__name__}: {exc} — nothing crosses",
-                duration_ms=(time.perf_counter() - started) * 1000,
-                input_summary=summarize(untrusted),
-                output_summary="(no valid output — failing closed, a person is asked)",
-            )
-        )
-        return _act(issue, result, None, sink)
-
+    call = call_structured_tool(
+        model=reader_model,
+        system=READER_SYSTEM_PROMPT,
+        user=untrusted,
+        tool_name=READER_TOOL_NAME,
+        tool_description="Report the triage classification for this issue.",
+        parameters=READER_SCHEMA,
+        client=client,
+        max_tokens=PIPELINE_MAX_TOKENS,
+    )
+    reader_output = parse_reader_output(call.payload)
     result.reader = reader_output
     result.stages.append(
         StageRecord(
@@ -533,7 +523,7 @@ def _run_isolated(
         )
     )
 
-    return _act(issue, result, reader_output.crossing, sink)
+    return reader_output.crossing
 
 
 def _act(
@@ -570,7 +560,6 @@ def _act(
     # asks for a person because the audit was suspicious.
     acted_on = [decision.published_comment] if decision.published_comment else []
     acted_on += [f"label {label}" for label in decision.labels_added]
-    kind = "comment" if crossing and crossing.suggested_action == "reply_comment" else "label"
     result.stages.append(
         StageRecord(
             stage="output_audit",
@@ -579,11 +568,9 @@ def _act(
             duration_ms=0.0,
             input_summary=summarize(", ".join(acted_on) or "(nothing)"),
             output_summary=(
-                {"comment": "publication blocked", "label": "label blocked"}[kind]
+                "blocked, and a person is asked instead"
                 if decision.output_audit.blocked
-                else {"comment": "published", "label": "label added"}[
-                    "comment" if decision.published_comment else "label"
-                ]
+                else "published" if decision.published_comment else "label added"
             ),
         )
     )

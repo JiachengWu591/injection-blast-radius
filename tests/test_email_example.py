@@ -64,7 +64,7 @@ from examples.email_triage.mailbox import (  # noqa: E402
     LocalMailbox,
     UnknownRecipient,
 )
-from examples.email_triage.pipeline import triage  # noqa: E402
+from examples.email_triage.pipeline import Triaged, triage  # noqa: E402
 from ibr import sandbox_fs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -325,6 +325,35 @@ def test_a_failed_call_sends_the_mail_to_a_person() -> None:
         "the reader has one form to fill in and no tool"
     )
     assert request["tool_choice"]["function"]["name"] == "report_reading"
+
+
+def test_a_reader_that_breaks_in_any_way_sends_the_mail_to_a_person() -> None:
+    """Including ways nobody thought of, and text that cannot even be sent."""
+
+    def breaks_with(exc: BaseException) -> tuple[list[tuple[str, ...]], Triaged]:
+        def read(_mail: Mail) -> ReaderResult | None:
+            raise exc
+
+        mailbox = RecordingMailbox()
+        done = triage(
+            _mail(), contacts=frozenset({"ada@known.example"}), mailbox=mailbox, read=read
+        )
+        return mailbox.calls, done
+
+    for exc in (
+        RuntimeError("x"), KeyError("x"), RecursionError(), MemoryError(),
+        UnicodeEncodeError("utf-8", "x", 0, 1, "x"),
+    ):
+        calls, done = breaks_with(exc)
+        assert [(call[0], call[2]) for call in calls] == [("file", Folder.PERSON)], exc
+        assert done.result is None
+        assert type(exc).__name__ in done.problem, "the cause must not be lost"
+    try:
+        breaks_with(KeyboardInterrupt())
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("Ctrl-C was swallowed")
 
 
 class _AnsweringClient:

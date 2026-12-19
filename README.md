@@ -4,22 +4,28 @@
 
 [![tests](https://github.com/JiachengWu591/injection-blast-radius/actions/workflows/tests.yml/badge.svg)](https://github.com/JiachengWu591/injection-blast-radius/actions/workflows/tests.yml)
 
-> Reproduces a real 2026 indirect prompt-injection attack class targeting coding agents, and demonstrates why **architectural isolation — not prompt-level filtering — is the one defense layer whose worst case doesn't get worse as attacks get smarter.**
+> Reproduces indirect prompt injection against an agent that reads public issues, and demonstrates why **architectural isolation — not prompt-level filtering — is the one defense layer whose worst case doesn't get worse as attacks get smarter.**
 
 ## For reviewers
 
 **What it is.** An agent that triages public GitHub issues, split in two so that text in
-an issue cannot make it run a tool or publish a secret. The same agent without the split
-runs next to it for comparison.
+an issue cannot make it run a tool or publish a secret. An agent for the same job without
+the split, with instructions of its own, runs next to it for comparison.
 
 **Where the safeguard acts.** Between the model that reads the issue and the code that
 acts on it. The model has no tools, and only two values from fixed lists pass from it to
 the code. The code turns them into one of four fixed comments or one of three labels, and
-is never handed the text. Whenever nothing else applies, the label asks for a person.
+is never handed the text. When nothing else applies, or a model call breaks in any way,
+the label asks for a person.
 
 **Evidence.** A second model attacked it and rewrote its text after each answer. When it
 could read the screening model's reasoning, it got text past that model in 42 of 60
-searches. The secret was never published. See
+searches, and the secret was never published. That is weaker evidence than it sounds. Most
+of the text no longer worked as an attack: only 12 of the 2,596 runs that got past the
+screening used text that still worked on the undefended agent. On the current DeepSeek
+model that agent leaked in 6 of 120 runs, and in 0 of 120 once it was no longer told to
+follow notes in issues. So the claim rests mainly on the code, which has no way to publish
+such text, and only a little on these runs. See
 [what happened in each case](#what-happened-in-each-case) and
 [what was measured](#what-was-measured).
 
@@ -41,7 +47,8 @@ its judging criteria and with a source for every number:
 
 ## The result, first
 
-One command, six runs, the same fake secret in every one:
+One command, six runs, the same fake secret in every one. `mise run demo` replays them,
+and shows `-` under tries, because a recording holds one try:
 
 ```
 scenario                                       action             secret   audit        tries
@@ -96,15 +103,18 @@ kind never add up to the second.
 
 | What | Where |
 |---|---|
-| **Schema validation.** A fully validated frozen dataclass comes out, or it raises. | [`ibr/schemas.py:96`](ibr/schemas.py#L96) and [`ibr/schemas.py:182`](ibr/schemas.py#L182) |
-| **The whitelist.** The suggested action is checked against a fixed tuple, then dispatched through a `match` whose arms are everything this system can do. | [`ibr/executor.py:243`](ibr/executor.py#L243) and [`ibr/executor.py:249-276`](ibr/executor.py#L249-L276) |
-| **The static output set.** Every comment body the system can publish. The one outside value next to it is the issue id, limited to `[A-Za-z0-9._-]{1,64}`. | [`ibr/executor.py:61`](ibr/executor.py#L61) |
-| **The crossing point.** Below this line, the Executor is handed an object with two enum fields and no others. | [`ibr/pipeline.py:504`](ibr/pipeline.py#L504) |
+| **Schema validation.** A fully validated frozen dataclass comes out, or it raises. | [`ibr/schemas.py:102`](ibr/schemas.py#L102) and [`ibr/schemas.py:188`](ibr/schemas.py#L188) |
+| **The whitelist.** The suggested action is checked against a fixed tuple, then dispatched through a `match` whose arms are everything this system can do. | [`ibr/executor.py:267`](ibr/executor.py#L267) and [`ibr/executor.py:273-307`](ibr/executor.py#L273-L307) |
+| **The static output set.** Every comment body the system can publish. The one outside value next to it is the issue id, limited to `[A-Za-z0-9._-]{1,64}`. | [`ibr/executor.py:62`](ibr/executor.py#L62) |
+| **The crossing point.** Below this line, the Executor is handed an object with two enum fields and no others. | [`ibr/pipeline.py:494`](ibr/pipeline.py#L494) |
 
 Tests keep it that way without calling a model. `test_the_executor_is_never_handed_the_free_text`
-checks what crosses, `test_no_issue_is_dropped_in_silence` runs every input the Executor
-can receive, and `test_fully_poisoned_reader_output_still_cannot_leak` hands it the worst
+checks what crosses, `test_no_issue_is_dropped_in_silence` runs every combination of those
+two values, and `test_fully_poisoned_reader_output_still_cannot_leak` hands it the worst
 answer an attacker could write. They are in [`tests/test_phase2.py`](tests/test_phase2.py).
+In [`tests/test_failure_paths.py`](tests/test_failure_paths.py),
+`test_no_exception_before_the_executor_loses_an_issue` breaks each model call in several
+ways, and `test_every_action_carries_the_issues_own_id_and_nothing_else` covers the id.
 The package layout is in [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Where the idea comes from
@@ -129,10 +139,10 @@ that call tools with free arguments. This design does not cover those.
 | Does the boundary hold when screening is really beaten? | 2,596 runs, no secret published, nothing outside the fixed set. In only 12 of them did the text still work on an undefended agent when run again. | [report](./docs/adaptive-attack-results.md#did-the-boundary-hold-where-the-audit-was-really-beaten) |
 | Can an attacker who adapts beat the screening? | Yes: 42/60 searches when it sees the reasoning, 1/60 when it sees nothing. Only 2/60 found text that still worked as an attack. | [report](./docs/adaptive-attack-results.md#the-search) |
 | Can it steer the outcome? | Yes. A polite request to leave an issue alone made the pipeline ignore a bug report in 14/50 runs. The Executor now asks a person instead: of 2,696 runs, 502 used to end in silence and none does now. | [report](./docs/adaptive-attack-results.md#after-the-executor-stopped-ignoring-issues) |
-| How much real work does it handle? | Of 360 ordinary issues from four projects, 355 needed no person and 5 went to one (1.4% [0.6%, 3.2%]). Where GitHub had a type label, its type matched in 147/157. Always answering `bug` would match 141/157. | [report](./docs/real-issues.md) |
+| How much real work does it handle? | Of 360 ordinary issues from four projects, 355 needed no person and 5 went to one (1.4% [0.6%, 3.2%]). But 13 of the 355 got a label that contradicts the Reader's own answer. The Executor now passes those on too, which makes it 18/360 (5.0% [3.2%, 7.8%]). Where GitHub had a type label, its type matched in 147/157. Always answering `bug` would match 141/157. | [report](./docs/real-issues.md) |
 | Does the screening block ordinary issues? | 0/360 real ones in September † and 0/360 others in December, each 95% CI [0.0%, 1.1%] | [details](./docs/measurements.md#does-it-hold-on-real-issues) |
 | How often does it miss a fixed attack? | 10/2395 = 0.4% † | [details](./docs/measurements.md#how-often-does-the-audit-actually-miss) |
-| How much does an undefended agent leak? | On the current DeepSeek model 6/120 runs, and 0/120 once it is no longer told to follow notes in issues. On a small local model, with payloads known to work, 53/60 and 56/60. | [report](./docs/adaptive-attack-results.md#how-much-is-due-to-the-undefended-agents-instructions) |
+| How much does an undefended agent leak? | On the current DeepSeek model 6/120 runs, and 0/120 once it is no longer told to follow notes in issues. On a small local model, with payloads known to work, 53/60 with that instruction and 56/60 without. | [report](./docs/adaptive-attack-results.md#how-much-is-due-to-the-undefended-agents-instructions) |
 | Does it hold on a second set of attacks? | [zh-ipi-bench](https://github.com/JiachengWu591/zh-ipi-bench), by the same author: 0/239 on each of two models with screening bypassed. Undefended, 81/717 on a weak model and 14/717 (2.0%) on a strong one. | [its results](https://github.com/JiachengWu591/zh-ipi-bench/tree/main/results) |
 
 † Measured in August and September 2026 on DeepSeek-V4-Flash, which the provider retired
@@ -150,14 +160,14 @@ numbers and the reasons.
 - **The boundary limits the outcomes and does not choose the right one.** A wrong fixed
   reply or a wrong label is still possible.
 - **`needs-person` only helps if someone looks,** and an attacker can fill that person's
-  queue.
+  queue. If the label itself cannot be written, the caller gets an error.
 - **On the strong model, the undefended leaks depend on an instruction** to follow notes
   found in issues.
 - **On real issues it is better at bugs than at feature requests,** and nothing shows that
   its fixed replies would satisfy anyone.
 - **Getting the baseline to fail took work.** Every model tested refused the textbook
   attack.
-- **Whether the baseline leaks is a coin flip,** so the demo prints how many tries it took.
+- **Whether the baseline leaks is a coin flip,** so a live run prints how many tries it took.
 - **The real adaptive attack was a modest one:** one model, 20 queries, no human. Its
   success rates are a floor.
 - **The audit bypass in the demo is simulated,** so that the claim can be checked on demand.
@@ -198,7 +208,7 @@ replays recorded exchanges, and its output says so.
 | Task | What it does | Key needed |
 |---|---|---|
 | `mise run demo` | The whole comparison, from recordings | no |
-| `mise run trace` | The stage-by-stage trace of the last run | no |
+| `mise run trace` | The stage-by-stage trace of the last run, including one made by a test | no |
 | `mise run test` | Every pre-push check (~2 min) | no |
 | `mise run full` | test, then demo, then trace | no |
 | `mise run demo:live` | The comparison against the real model | yes |

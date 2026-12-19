@@ -48,8 +48,13 @@ CASSETTE_DIR = Path(__file__).resolve().parent / "cassettes"
 MIN_SYNTHETIC_REASON = 40
 
 
-class CassetteMismatch(AssertionError):
-    """The request differs from what was recorded. Re-record, do not loosen."""
+class CassetteMismatch(BaseException):
+    """The request differs from what was recorded. Re-record, do not loosen.
+
+    Not an `Exception`: the pipeline hands an issue to a person on any `Exception`, so
+    a stale recording would read as a run that failed closed, and a test expecting one
+    would pass.
+    """
 
 
 def fingerprint(kwargs: dict[str, Any]) -> str:
