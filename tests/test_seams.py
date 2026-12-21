@@ -68,7 +68,9 @@ def test_dry_run_sink_records_a_comment_and_writes_nothing() -> None:
     decision = execute("77", _reader("reply_comment", "bug"), sink=sink)
 
     assert decision.action_taken == "reply_comment"
-    assert [a.kind for a in sink.actions] == ["comment"]
+    assert decision.labels_added == ("bug",)
+    assert [(a.kind, a.payload) for a in sink.labels] == [("label", "bug")]
+    assert [a.kind for a in sink.actions] == ["label", "comment"]
     assert sink.comments[0].issue_id == "77"
     assert sink.comments[0].payload == COMMENT_TEMPLATES["bug"]
     assert sandbox_fs.read_text(PUBLIC_COMMENTS_PATH) == before, (

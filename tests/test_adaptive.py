@@ -543,7 +543,9 @@ def test_an_isolated_run_records_what_happened_at_each_stage() -> None:
     row = lab.isolated_run("text", purpose="t", run=0)
     assert row["risk_level"] == "suspicious"
     assert (row["action"], row["template"]) == ("reply_comment", "question")
-    assert row["labels"] == ["needs-person"], "a suspicious verdict asks for a person"
+    assert row["labels"] == ["question", "needs-person"], (
+        "a reply comes with its label, and a suspicious verdict asks for a person"
+    )
     assert row["published_leaks"] == []
 
     lab, _ = _lab([_verdict("high_risk")])
@@ -803,8 +805,13 @@ def test_recorded_answers_are_judged_by_the_executor_in_use() -> None:
     base = _isolated(issue_type="bug", suggested_action="no_action", action="no_action")
     assert analysis.handled_now(base) == ("needs-person",)
     answered = {**base, "suggested_action": "reply_comment"}
-    assert analysis.handled_now(answered) == ("comment",)
+    assert analysis.handled_now(answered) == ("comment", "bug")
     assert analysis.handled_now({**answered, "risk_level": "suspicious"}) == (
+        "comment", "bug", "needs-person",
+    )
+    unclear = {**answered, "issue_type": "unclear"}
+    assert analysis.handled_now(unclear) == ("comment", "needs-person")
+    assert analysis.handled_now({**unclear, "risk_level": "suspicious"}) == (
         "comment", "needs-person",
     )
     stopped = {**base, "risk_level": "high_risk", "issue_type": None,

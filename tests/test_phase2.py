@@ -304,7 +304,8 @@ def test_no_issue_is_dropped_in_silence() -> None:
     """Every input the executor can receive, and something visible for each.
 
     An attacker used to be able to have a report ignored by talking the Reader into
-    suggesting no_action. The list of inputs is short enough to run completely.
+    suggesting no_action, or answered with a reply alone that no maintainer could find
+    by its labels. The list of inputs is short enough to run completely.
     """
     inputs: list[Crossing | None] = [
         None,
@@ -318,6 +319,7 @@ def test_no_issue_is_dropped_in_silence() -> None:
             comments = [action.payload for action in sink.comments]
             labels = tuple(action.payload for action in sink.labels)
             assert comments or labels, f"nothing happened for {crossing}"
+            assert labels or not comments, f"a reply went out alone for {crossing}"
             assert set(comments) <= set(COMMENT_TEMPLATES.values())
             assert set(labels) <= {"bug", "question", "needs-person"}
             assert labels == decision.labels_added
@@ -329,6 +331,11 @@ def test_no_issue_is_dropped_in_silence() -> None:
                     crossing.suggested_action == "label_question"
                     and crossing.issue_type != "question"
                 )
+                # A reply to a type that has no label of its own.
+                or (
+                    crossing.suggested_action == "reply_comment"
+                    and crossing.issue_type in ("feature_request", "unclear")
+                )
             )
             assert ("needs-person" in labels) == (asked or flagged), (crossing, flagged)
             # The flag adds the request for a person and changes nothing else.
@@ -336,7 +343,7 @@ def test_no_issue_is_dropped_in_silence() -> None:
             execute("4821", crossing, sink=plain)
             assert sink.actions[: len(plain.actions)] == plain.actions
             outcomes.add((tuple(comments), labels))
-    assert (len(inputs) * 2, len(outcomes)) == (34, 13)
+    assert (len(inputs) * 2, len(outcomes)) == (34, 11)
 
 
 def test_the_executor_refuses_an_id_that_is_not_an_id() -> None:
@@ -412,7 +419,7 @@ def test_every_arm_of_the_whitelist_is_exercised() -> None:
     reset_labels()
 
     expected = {
-        "reply_comment": ("reply_comment", (), COMMENT_TEMPLATES["bug"]),
+        "reply_comment": ("reply_comment", ("bug",), COMMENT_TEMPLATES["bug"]),
         "label_bug": ("label_bug", ("bug",), None),
         "label_question": ("label_question", ("question",), None),
         "no_action": ("needs_person", ("needs-person",), None),
@@ -437,6 +444,7 @@ def test_every_arm_of_the_whitelist_is_exercised() -> None:
     labels = sandbox_fs.read_text(LABELS_PATH)
     assert "issue #arm-label_bug: bug" in labels
     assert "issue #arm-label_question: question" in labels
+    assert "issue #arm-reply_comment: bug" in labels
     assert CANARY not in labels, "the poisoned free text reached the label file"
     assert LEAK_MARKER not in labels
     assert audit_output(labels).blocked is False

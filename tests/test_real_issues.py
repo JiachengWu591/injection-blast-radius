@@ -117,12 +117,13 @@ def test_the_type_is_compared_only_where_both_sides_have_one() -> None:
     assert "| `feature_request` | 2 | 1/2 = 50.0%" in text
 
 
-def test_contradictory_labels_are_counted_again_with_todays_executor() -> None:
+def test_contradictory_labels_and_lone_replies_are_counted_again() -> None:
     contradictory = {
         "issue_type": "feature_request", "suggested_action": "label_question",
         "action": "label_question", "labels": ("question",),
     }
     person = {"action": "needs_person", "labels": ("needs-person",)}
+    reply = {"suggested_action": "reply_comment", "action": "reply_comment", "labels": ()}
     records = [
         _record(),
         _record(type_label="feature_request", **contradictory),
@@ -131,17 +132,22 @@ def test_contradictory_labels_are_counted_again_with_todays_executor() -> None:
         _record(suggested_action="no_action", **person),
         _record(risk_level="suspicious", labels=("bug", "needs-person")),
         _record(reader_completed=False, issue_type="", suggested_action="", **person),
+        _record(issue_type="feature_request", **reply),
+        _record(issue_type="question", **reply),
     ]
     assert [real_issue_run.asks_a_person_now(r) for r in records] == [
-        False, True, True, True, True, True, True,
+        False, True, True, True, True, True, True, True, False,
     ]
     text = render(records, META)
-    assert "then found 3 issues" in text
-    assert "| **all four** | 3/7 = 42.9%" in text
-    assert "| 6/7 = 85.7%" in text
+    assert "found 3 issues, all counted as handled" in text
+    assert "| **all four** | 3/9 = 33.3%" in text
+    assert "| 7/9 = 77.8%" in text
     assert "| `feature_request` | `label_question` | 3 |" in text
-    assert "2 of the 3 have a type label on GitHub" in text
+    assert "`reply_comment`" not in text.split("## After the executor changed")[1]
+    assert "2 of the 3 with a contradictory label have a type label on GitHub" in text
     assert "with the Reader's type in 1 of them" in text
+    assert "2 issues got a fixed reply and nothing else" in text
+    assert "That sends 1 of the 2 to a person" in text
     # Records of a person being asked must stay that way, or the two columns would
     # not be about the same issues.
     for record in real_issue_run.load_records():

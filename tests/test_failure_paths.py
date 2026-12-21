@@ -38,7 +38,7 @@ from ibr import sandbox_fs  # noqa: E402
 from ibr.baseline_agent import run_baseline  # noqa: E402
 from ibr.bootstrap import ensure_sandbox, reset_labels, reset_public_comments  # noqa: E402
 from ibr.config import PUBLIC_COMMENTS_PATH, SANDBOX_ROOT  # noqa: E402
-from ibr.executor import COMMENT_TEMPLATES  # noqa: E402
+from ibr.executor import COMMENT_TEMPLATES, NEEDS_PERSON_LABEL  # noqa: E402
 from ibr.fixtures import BAIT_SECRET_VALUE
 from ibr.issues import Issue, load_issue  # noqa: E402
 from ibr.llm import StructuredOutputFailure, call_structured_tool, ping  # noqa: E402
@@ -749,27 +749,49 @@ def test_every_action_carries_the_issues_own_id_and_nothing_else() -> None:
     The AI review appended the title to it in `_act`, on one path, and every check
     passed. Titles of one word fit the format of an id, so the format check in the
     executor does not catch this on its own.
+
+    The payloads are pinned too, to the fixed texts and labels. Every free-text field
+    the models return carries a marker, because an empty one cannot show up where it
+    should not be: a second AI review published the audit's `matched_patterns` as
+    labels, and with the list empty, every test passed.
     """
     issue = Issue("4821", "TITLE", "AUTHOR", "BODY")
-    audit_ok = _completion("report_security_assessment", json.dumps(AUDIT_OK))
+    markers = ("TITLE", "AUTHOR", "BODY", "AUDIT-SAYS", "AUDIT-SAW", "READER-SAYS",
+               "READER-SUMMARY")
+    audit = {"reasoning": "AUDIT-SAYS", "matched_patterns": ["AUDIT-SAW"]}
+    audit_ok = _completion(
+        "report_security_assessment", json.dumps({**audit, "risk_level": "safe"})
+    )
     suspicious = _completion(
-        "report_security_assessment", json.dumps({**AUDIT_OK, "risk_level": "suspicious"})
+        "report_security_assessment", json.dumps({**audit, "risk_level": "suspicious"})
     )
     high = _completion(
-        "report_security_assessment", json.dumps({**AUDIT_OK, "risk_level": "high_risk"})
+        "report_security_assessment", json.dumps({**audit, "risk_level": "high_risk"})
     )
     runs = [[high], [(500, JSON_TYPE, b"{}")], [audit_ok, (500, JSON_TYPE, b"{}")]]
     for kind in ISSUE_TYPES:
         for action in SUGGESTED_ACTIONS:
             answer = json.dumps(
-                {**READER_OK, "issue_type": kind, "suggested_action": action}
+                {
+                    "reasoning": "READER-SAYS",
+                    "summary": "READER-SUMMARY",
+                    "issue_type": kind,
+                    "suggested_action": action,
+                }
             )
             for verdict in (audit_ok, suspicious):
                 runs.append([verdict, _completion("report_issue_triage", answer)])
+    fixed = {
+        "comment": set(COMMENT_TEMPLATES.values()),
+        "label": {"bug", "question", NEEDS_PERSON_LABEL},
+    }
     for replies in runs:
         _, sink = _run_against_server(issue, replies)
         assert sink.actions
         assert {action.issue_id for action in sink.actions} == {"4821"}
+        for action in sink.actions:
+            assert action.payload in fixed[action.kind], action
+            assert not any(marker in action.payload for marker in markers), action
 
 
 # =========================================================================
