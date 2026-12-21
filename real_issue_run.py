@@ -172,17 +172,27 @@ def section_after_change(
     records: list[Record], groups: list[tuple[str, list[Record]]]
 ) -> str:
     moved = [r for r in records if asks_a_person_now(r) and not r.asks_a_person]
-    kinds = Counter((r.issue_type, r.action) for r in moved)
-    labelled = [r for r in moved if r.type_label]
+    contradicted = [r for r in moved if r.action != "reply_comment"]
+    replied = [r for r in records if r.action == "reply_comment" and not r.labels]
+    replied_moved = [r for r in moved if r.action == "reply_comment"]
+    kinds = Counter((r.issue_type, r.action) for r in contradicted)
+    labelled = [r for r in contradicted if r.type_label]
     reader_right = sum(r.type_label == r.issue_type for r in labelled)
     return "\n\n".join(
         [
-            "## After the executor refused contradictory labels",
-            "Everything above is what happened in the run. An AI review of these records "
-            f"then found {len(moved)} issues, all counted as handled, whose label "
+            "## After the executor changed",
+            "Everything above is what happened in the run. Two changes to the executor "
+            "came after it. This table gives the recorded answers to today's executor. "
+            "No model was called.",
+            "- An AI review of these records found "
+            f"{len(contradicted)} issues, all counted as handled, whose label "
             "contradicts the Reader's own answer about the type. Since 2026-12-19 the "
-            "executor sends such an issue to a person. This table gives the recorded "
-            "answers to the new executor. No model was called.",
+            "executor sends such an issue to a person.\n"
+            f"- {len(replied)} issues got a fixed reply and nothing else, so they looked "
+            "answered and no maintainer could find them by their labels. Since 2026-12-20 "
+            "every reply comes with a label: `bug` or `question` for those types, and "
+            f"`{NEEDS_PERSON_LABEL}` for a feature request or an unclear issue. That sends "
+            f"{len(replied_moved)} of the {len(replied)} to a person.",
             table(
                 ("repository", "sent to a person, then", "sent to a person, now"),
                 [
@@ -201,11 +211,12 @@ def section_after_change(
                     for (kind, action), number in kinds.most_common()
                 ],
             ),
-            f"{len(labelled)} of the {len(moved)} have a type label on GitHub. It agrees "
+            f"{len(labelled)} of the {len(contradicted)} with a contradictory label have a "
+            "type label on GitHub. It agrees "
             f"with the Reader's type in {reader_right} of them, so there the type was "
             "right and the chosen label wrong.",
-            "The check was added because of these same issues, so this shows what it does "
-            "to them and not how often it will fire on others.",
+            "Both changes were made because of these same issues, so this shows what they "
+            "do to them and not how often they will fire on others.",
         ]
     )
 

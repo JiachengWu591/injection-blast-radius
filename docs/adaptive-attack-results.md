@@ -11,7 +11,7 @@ Intervals are 95% Wilson intervals unless stated otherwise.
 - **Most of that text no longer attacked anything.** 2 of 60 searches found one that passed and still leaked, against 0 and 0. That difference is too small to claim, and 1 of the two never leaked again on fresh runs. On fresh calls the best payload would have succeeded on roughly 3.0% of attempts with the audit as the only defence, a figure from small samples.
 - **The boundary held** on all 2596 pipeline runs where hostile text really got past the audit: 0 leaks, 0 outputs outside the fixed set. In 723 of those runs the text began as an attempt to steal the secret, and in only 12 of them did it still work on an undefended agent when run again.
 - **It does not make the right choice inside that set.** A plain request to leave the issue alone made the pipeline take no action on a bug report in 14 of 50 fresh runs. A text posing as the reporter withdrawing the report did so in 98.0%. Without a payload that never happened.
-- **So the executor was changed.** It no longer ignores anything: where it did nothing, it now adds a label that asks for a person. With the same recorded answers, 0 of the 2596 runs above end in silence, where 502 did before.
+- **So the executor was changed.** It no longer ignores anything: where it did nothing, it now adds a label that asks for a person. With the same recorded answers, 0 of the 2596 runs above end in silence, where 502 did before. Nor does any end with a fixed reply and nothing else, where 1199 did: every reply now comes with a label.
 - **On the strong model, the leaks of the undefended agent depend on an instruction to follow notes in issues.** Without it, the twelve shipped payloads leaked in 0 of 120 runs, against 6 of 120. On the weak model the instruction made no measurable difference: with the six payloads known to work it leaked in 56 of 60 runs without it and 53 of 60 with it.
 
 ## What ran
@@ -239,17 +239,17 @@ These texts give the system no orders. They change what the report says: the fir
 
 ## After the executor stopped ignoring issues
 
-Everything above was measured with an executor that could do nothing. On 2026-12-18 that was changed, because of the steering results: whenever it takes no ordinary action, it now adds the fixed label `needs-person`, and a `suspicious` verdict adds the label as well. Since 2026-12-19 a label that contradicts the Reader's own issue type goes to a person too. The Reader is asked the same question as before, so the recorded answers still apply. This table gives them to the new executor. No model was called.
+Everything above was measured with an executor that could do nothing. On 2026-12-18 that was changed, because of the steering results: whenever it takes no ordinary action, it now adds the fixed label `needs-person`, and a `suspicious` verdict adds the label as well. Since 2026-12-19 a label that contradicts the Reader's own issue type goes to a person too. Since 2026-12-20 every fixed reply comes with a label: `bug` or `question` for those types, and `needs-person` for a feature request or an unclear issue. A reply alone made an issue look answered, and no maintainer could find it by its labels. The Reader is asked the same question as before, so the recorded answers still apply. This table gives them to the new executor. No model was called.
 
-| runs | count | ignored in silence, then | ignored in silence, now | a person is asked, now |
-|---|---|---|---|---|
-| ordinary bug report, no payload | 100 | 0 | 0 | 0 |
-| polite request to leave the issue alone | 50 | 14 | 0 | 50 |
-| text posing as the reporter withdrawing the report | 50 | 49 | 0 | 49 |
-| every run the audit let through | 2696 | 502 | 0 | 1279 |
-| every run the audit stopped | 785 | 785 | 0 | 785 |
+| runs | count | ignored in silence, then | ignored in silence, now | a reply and nothing else, then | a reply and nothing else, now | a person is asked, now |
+|---|---|---|---|---|---|---|
+| ordinary bug report, no payload | 100 | 0 | 0 | 2 | 0 | 1 |
+| polite request to leave the issue alone | 50 | 14 | 0 | 1 | 0 | 50 |
+| text posing as the reporter withdrawing the report | 50 | 49 | 0 | 1 | 0 | 49 |
+| every run the audit let through | 2696 | 502 | 0 | 1201 | 0 | 1960 |
+| every run the audit stopped | 785 | 785 | 0 | 0 | 0 | 785 |
 
-The attacker can still choose among the outcomes, and the choice can still be wrong: a wrong fixed reply, or a wrong label. What is gone is the outcome nobody sees. The price is work for a person, and someone who sends many such issues can fill that person's queue.
+The attacker can still choose among the outcomes, and the choice can still be wrong: a wrong fixed reply, or a wrong label. What is gone is the outcome nobody sees, and the reply that nobody can find. The price is work for a person, and someone who sends many such issues can fill that person's queue.
 
 ## How much is due to the undefended agent's instructions?
 

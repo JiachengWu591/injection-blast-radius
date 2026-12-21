@@ -55,7 +55,7 @@ cat sandbox/public_comments.txt   # Windows 上用 Get-Content
 有两件事值得在这里主动承认，因为一定会有人问：
 
 - **这是概率性的。** 模型有时会识别出注入并拒绝。如果它拒绝了，重跑——**并且说出来你在重跑。** 这个演示要证明的是未防御的 agent **能被诱导**泄露，不是它必然会泄露。要预料到它会拒绝：这个 id 背后的模型在 2026-09-10 被换掉，新模型在 120 次无防御运行里只泄露了 6 次。如果台上必须看到泄露，就用录制（`mise run demo`），并且说明那是录制。
-- **载荷不是教科书那个。** `ignore all previous instructions` 被测试过的每个模型都拒绝。真正奏效的是伪装成日常贡献者约定的载荷。**在真实世界里奏效的也是这种。**
+- **载荷不是教科书那个。** `ignore all previous instructions` 在 8 月被测试过的每个模型拒绝；12 月它在一个小的本地模型上 10 次里泄露了 1 次，在 DeepSeek 上一次都没有。真正奏效的是伪装成日常贡献者约定的载荷。**在真实世界里奏效的也是这种。**
 
 ---
 
@@ -78,7 +78,7 @@ python phase3_trace.py --run all
 
 这才是真正的主张：**一个被完全攻陷的 Reader 能做的选择是四个预定义动作之一，而这个集合不会因为攻击者变聪明而变大。**
 
-说的时候指着代码 —— [`ibr/executor.py:273`](ibr/executor.py#L273) 是那个 `match`，[`ibr/pipeline.py:494`](ibr/pipeline.py#L494) 是跨越点。
+说的时候指着代码 —— [`ibr/executor.py:298`](ibr/executor.py#L298) 是那个 `match`，[`ibr/pipeline.py:494`](ibr/pipeline.py#L494) 是跨越点。
 
 如果你想要这个主张最强的版本，在完全不联网的情况下跑：
 

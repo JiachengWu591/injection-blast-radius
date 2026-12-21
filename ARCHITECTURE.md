@@ -371,10 +371,11 @@ flowchart LR
 
 A fully captured Reader gets to pick one of four suggested actions and one of four
 issue types. The fourth action, `no_action`, makes the Executor ask for a person, and so
-does a label that contradicts the issue type. Sixteen combinations, enumerated before the
+does a label that contradicts the issue type. A reply always comes with a label. Sixteen
+combinations, enumerated before the
 attacker arrived. The two
 fields it can write anything at all into reach the log and nothing else. The
-Executor is not handed them: [`ibr/executor.py:273`](ibr/executor.py#L273) is the
+Executor is not handed them: [`ibr/executor.py:298`](ibr/executor.py#L298) is the
 `match`, and it works on an object that has no place for text.
 
 That is the difference between the two materials: the audit *probably* stops an

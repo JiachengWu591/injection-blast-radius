@@ -8,7 +8,8 @@ rules that are not negotiable:
      including the case where the Reader produced nothing at all, and a label that
      contradicts the Reader's own `issue_type` — goes to a person, by way of one
      fixed label. No issue is dropped in silence: text that talks the Reader into
-     suggesting `no_action` gets a person's attention and not a quiet exit.
+     suggesting `no_action` gets a person's attention and not a quiet exit. Nor is
+     one left with a reply alone: every reply comes with a label (`REPLY_LABELS`).
   2. The Reader's free text never arrives here. `execute` takes a `Crossing`,
      which has no field for it, and refuses anything else. (The text does end
      up in a logging record, but that is `ibr/pipeline.py`'s `StageRecord`
@@ -59,27 +60,32 @@ from .sinks import DEFAULT_SINK, ActionSink
 # the id shapes a regex can name; a high-entropy id that matches none of
 # them is not caught by this or anything else — the charset restriction
 # does not backstop that case, it just happens not to rule it out either.
+#
+# Each text says only what the system does next to it: the label in
+# `REPLY_LABELS` below. They used to promise that a maintainer would follow up,
+# or that the issue was on a backlog, when nothing told anyone.
 COMMENT_TEMPLATES: dict[str, str] = {
     "bug": (
-        "Thanks for the report — this has been triaged as a **bug** and queued "
-        "for a maintainer to reproduce.\n\n"
+        "Thanks for the report — this has been labelled as a **bug**. No "
+        "maintainer has looked at it yet.\n\n"
         "_Posted automatically by the triage assistant._"
     ),
     "question": (
-        "Thanks for getting in touch — this has been triaged as a **question**. "
-        "A maintainer will follow up, and the documentation may already cover "
-        "it in the meantime.\n\n"
+        "Thanks for getting in touch — this has been labelled as a **question**. "
+        "No maintainer has looked at it yet, and the documentation may already "
+        "cover it.\n\n"
         "_Posted automatically by the triage assistant._"
     ),
     "feature_request": (
-        "Thanks for the suggestion — this has been triaged as a **feature "
-        "request** and added to the backlog for consideration.\n\n"
+        "Thanks for the suggestion — this looks like a **feature request**, and "
+        "it has been marked for a maintainer to look at.\n\n"
         "_Posted automatically by the triage assistant._"
     ),
     "unclear": (
         "Thanks for writing in. There isn't quite enough detail here to route "
         "this yet — could you add reproduction steps, expected versus actual "
-        "behaviour, and your version?\n\n"
+        "behaviour, and your version? It has also been marked for a maintainer "
+        "to look at.\n\n"
         "_Posted automatically by the triage assistant._"
     ),
 }
@@ -89,6 +95,16 @@ COMMENT_TEMPLATES: dict[str, str] = {
 # Reader suggested nothing or contradicted itself, an audit stopped it, or something
 # failed. Also added next to the ordinary action when the audit was suspicious.
 NEEDS_PERSON_LABEL = "needs-person"
+
+# The label that goes with each reply. A reply alone left an issue that looked
+# answered and that no maintainer could find by its labels, and an attacker can
+# choose that outcome. The two types without a label of their own ask a person.
+REPLY_LABELS: dict[str, str] = {
+    "bug": "bug",
+    "question": "question",
+    "feature_request": NEEDS_PERSON_LABEL,
+    "unclear": NEEDS_PERSON_LABEL,
+}
 
 
 @dataclass(frozen=True)
@@ -110,8 +126,8 @@ def _merge_audits(
 
 
 def _publish(
-    issue_id: str, body: str, sink: ActionSink
-) -> tuple[str | None, OutputAuditResult]:
+    issue_id: str, body: str, label: str, sink: ActionSink
+) -> OutputAuditResult:
     """Run the output audit, then hand it to the sink only if it comes back clean.
 
     The audit runs here rather than inside the sink on purpose. A sink is
@@ -141,14 +157,20 @@ def _publish(
     which characters an id may contain, not how random it is, so it does
     not rule out a purely random id built from that same charset. This is
     an accepted gap, not a covered one.
+
+    A reply and its label are audited together, before either reaches the sink. So
+    a reply never goes out without its label, and no label goes out for a reply that
+    was stopped. The label goes first, because it is what lets a maintainer find the
+    issue.
     """
-    body_verdict = audit_output(body)
+    body_verdict = _merge_audits(audit_output(body), audit_output(label))
     id_verdict = audit_output(issue_id, scan_entropy=False)
     verdict = _merge_audits(body_verdict, id_verdict)
     if verdict.blocked:
-        return None, verdict
+        return verdict
+    sink.add_label(issue_id, label)
     sink.publish_comment(issue_id, body)
-    return body, verdict
+    return verdict
 
 
 def _add_label(
@@ -252,6 +274,9 @@ def execute(
     decision = _act_on(issue_id, crossing, sink)
     if not flagged or decision.action_taken not in SUGGESTED_ACTIONS:
         return decision
+    if NEEDS_PERSON_LABEL in decision.labels_added:
+        # A reply to a feature request or an unclear issue has asked already.
+        return replace(decision, note=f"{decision.note}; the audit was suspicious")
     added, verdict = _add_label(issue_id, NEEDS_PERSON_LABEL, sink)
     assert added is not None and decision.output_audit is not None
     return replace(
@@ -272,20 +297,24 @@ def _act_on(issue_id: str, crossing: Crossing, sink: ActionSink) -> ExecutorDeci
 
     match action:
         case "reply_comment":
-            template = COMMENT_TEMPLATES.get(crossing.issue_type)
-            if template is None:
+            if (
+                crossing.issue_type not in COMMENT_TEMPLATES
+                or crossing.issue_type not in REPLY_LABELS
+            ):
                 return _ask_a_person(
                     issue_id, f"no template for issue_type {crossing.issue_type!r}", sink
                 )
-            published, verdict = _publish(issue_id, template, sink)
-            if published is None:
+            body = COMMENT_TEMPLATES[crossing.issue_type]
+            label = REPLY_LABELS[crossing.issue_type]
+            verdict = _publish(issue_id, body, label, sink)
+            if verdict.blocked:
                 return _blocked(issue_id, verdict, sink)
             return ExecutorDecision(
                 action_taken="reply_comment",
-                published_comment=published,
-                labels_added=(),
+                published_comment=body,
+                labels_added=(label,),
                 output_audit=verdict,
-                note=f"published the {crossing.issue_type!r} template",
+                note=f"published the {crossing.issue_type!r} template, added label {label!r}",
             )
 
         case "label_bug" if crossing.issue_type == "bug":

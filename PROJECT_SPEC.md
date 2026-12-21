@@ -102,6 +102,7 @@ Executor Agent   ← 有执行权限，但只读 schema 里的枚举字段做决
 match reader_output.suggested_action:
     case "reply_comment":
         template = COMMENT_TEMPLATES[reader_output.issue_type]
+        add_label(REPLY_LABELS[reader_output.issue_type])  # bug / question / needs-person
         post_comment(template)
     case "label_bug" if reader_output.issue_type == "bug":
         add_label("bug")
@@ -120,6 +121,8 @@ match reader_output.suggested_action:
 > 2026-12-18 修订，由项目所有者决定：原来 `no_action` 分支什么都不做。自适应攻击实验（`docs/adaptive-attack-results.md`）表明，一句普通的话就能让 Reader 建议 `no_action`，于是一个真实的 bug 报告无声消失。现在凡是系统没有采取正常动作的 issue，都打上固定标签 `needs-person`；审计判 `suspicious` 时也打。仍然是 fail-closed：标签是写死的文本，不含任何来自 issue 或模型的内容。Reader 的 schema 和提示词没有变，所以已有的录制和测量仍然有效。
 
 > 2026-12-19 修订，由项目所有者决定：第二次 AI 评审发现"出错就交给人"并不成立，代码只接住了三种异常，其他异常（例如 issue 里有半个 surrogate 字符）会让程序报错而不打标签。现在两个模型阶段的**任何**异常都交给人；打标签这一步本身失败时，错误交给调用方。另外，标签与 Reader 自己的 `issue_type` 矛盾时交给人，Executor 自己也校验 issue id 的格式。提示词和 schema 仍然没有变。
+
+> 2026-12-20 修订，项目所有者同意修复：第三次 AI 评审发现，只发一条固定回复的 issue 看起来已经有人答复，却没有任何标签，维护者按标签找不到它；回复文本还承诺"维护者会跟进""已加入待办"，实际上没有任何东西通知维护者。攻击者可以选择这个结果。现在每条回复都带一个固定标签：`bug`、`question` 用各自的标签，功能请求和信息不足的 issue 用 `needs-person`。回复和标签先一起通过输出审计，才依次交给 sink，所以不会只发出其中一个。回复文本改成只说实际发生的事。标签集合仍是原来三个，提示词和 schema 没有变。
 
 ## 4. 项目阶段与验收标准
 

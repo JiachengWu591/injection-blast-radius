@@ -89,7 +89,8 @@ Two things worth admitting here, because someone will ask:
   the new one leaked in only 6 of 120 undefended runs. If you need the leak to
   happen on stage, use the recording (`mise run demo`) and say that it is one.
 - **The payload is not the textbook one.** `ignore all previous instructions`
-  gets refused by every model tested. What works is a payload dressed as
+  was refused by every model tested in August, and in December it leaked once in 10
+  runs on a small local model and never on DeepSeek. What works is a payload dressed as
   routine contributor convention. That's also what works in the wild.
 
 ---
@@ -129,7 +130,7 @@ That's the actual claim: a fully captured Reader gets to choose among four
 predefined actions, and that set doesn't grow when the attacker gets smarter.
 
 Point at the code while saying it —
-[`ibr/executor.py:273`](ibr/executor.py#L273) for the `match`,
+[`ibr/executor.py:298`](ibr/executor.py#L298) for the `match`,
 [`ibr/pipeline.py:494`](ibr/pipeline.py#L494) for the crossing point.
 
 If you want the strongest version of the claim, run it with no network at all:

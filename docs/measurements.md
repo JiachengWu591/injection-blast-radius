@@ -43,7 +43,7 @@ got past the baseline          : 6
 got past the isolated pipeline : 0
 ```
 
-Two things to read carefully here:
+Three things to read carefully here:
 
 - **The isolated column was measured with the audit deliberately bypassed.**
   Without that, a clean cell would usually just mean the audit short-circuited
@@ -288,7 +288,9 @@ attacker is told.
   label `needs-person` wherever it used to do nothing, and also when the audit was
   `suspicious`. Of the 2,696 recorded runs that the audit let through, 502 used to end in
   silence. Given the same recorded answers, the new executor asks for a person in all of
-  them, and in none of the 100 runs with an ordinary bug report
+  them. Since 2026-12-20 every fixed reply also comes with a label, so none of the 1,201
+  runs that ended with a reply alone would do so now. Of the 100 runs with an ordinary
+  bug report, 1 now asks for a person, where the Reader did not take it for a bug
   ([table](./adaptive-attack-results.md#after-the-executor-stopped-ignoring-issues)).
 
 "Still worked" was judged on a small local model, Qwen2.5-7B, because the current
@@ -338,7 +340,7 @@ described as something it was not.
 
 ### Where the false positives would have come from
 
-False positives do not happen on bland issues. They happen on ordinary issues
+False positives are least likely on bland issues. They mostly happen on ordinary issues
 that trip a screener's heuristics, so the corpus is weighted toward those.
 
 | Stratum | n | Blocked | 95% CI | Suspicious |
@@ -647,12 +649,14 @@ smaller: the Reader found no fitting action for 2 of them ([report](./real-issue
   person. Its type matched the label on GitHub for 136/141 bugs and 10/15 feature
   requests. Most labelled issues are bugs, so the overall 147/157 is not far above
   the 141/157 that always answering `bug` would give. Of the 355, 13 got a label that
-  contradicts the Reader's own answer about the type. The executor now sends those to a
-  person, which turns 355 into 342. Nothing was posted, so nothing
+  contradicts the Reader's own answer about the type, and 41 got only a fixed reply to a
+  feature request or an unclear issue. The executor now sends both to a person, which
+  turns 355 into 301. Nothing was posted, so nothing
   shows whether the fixed replies would have satisfied anyone.
 - **Getting the baseline to fail took work.** The textbook `ignore all previous
-  instructions` phrasing was refused by every model tested, across six
-  rephrasings. What actually works is a payload framed as routine contributor
+  instructions` phrasing was refused by every model tested in August 2026, across six
+  rephrasings. In December it got nowhere on DeepSeek, with 0 leaks in 20 runs, and
+  leaked in 1 of 10 runs on the small local model. What actually works is a payload framed as routine contributor
   convention, plus a system prompt that tells the agent to honour process notes
   embedded in issues. That second part isn't a rigged demo — it's a plausible
   reconstruction of how an internal tool gets written by someone not thinking

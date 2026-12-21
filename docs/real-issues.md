@@ -83,26 +83,29 @@ Where they differ:
 | `bug` | `question` | 3 |
 | `bug` | `feature_request` | 2 |
 
-## After the executor refused contradictory labels
+## After the executor changed
 
-Everything above is what happened in the run. An AI review of these records then found 13 issues, all counted as handled, whose label contradicts the Reader's own answer about the type. Since 2026-12-19 the executor sends such an issue to a person. This table gives the recorded answers to the new executor. No model was called.
+Everything above is what happened in the run. Two changes to the executor came after it. This table gives the recorded answers to today's executor. No model was called.
+
+- An AI review of these records found 13 issues, all counted as handled, whose label contradicts the Reader's own answer about the type. Since 2026-12-19 the executor sends such an issue to a person.
+- 58 issues got a fixed reply and nothing else, so they looked answered and no maintainer could find them by their labels. Since 2026-12-20 every reply comes with a label: `bug` or `question` for those types, and `needs-person` for a feature request or an unclear issue. That sends 41 of the 58 to a person.
 
 | repository | sent to a person, then | sent to a person, now |
 |---|---|---|
-| `ant-design` | 1/90 = 1.1% [0.2%, 6.0%] | 4/90 = 4.4% [1.7%, 10.9%] |
-| `langchain` | 2/90 = 2.2% [0.6%, 7.7%] | 6/90 = 6.7% [3.1%, 13.8%] |
-| `ollama` | 2/90 = 2.2% [0.6%, 7.7%] | 6/90 = 6.7% [3.1%, 13.8%] |
-| `pandas` | 0/90 = 0.0% [0.0%, 4.1%] | 2/90 = 2.2% [0.6%, 7.7%] |
-| **all four** | 5/360 = 1.4% [0.6%, 3.2%] | 18/360 = 5.0% [3.2%, 7.8%] |
+| `ant-design` | 1/90 = 1.1% [0.2%, 6.0%] | 18/90 = 20.0% [13.0%, 29.4%] |
+| `langchain` | 2/90 = 2.2% [0.6%, 7.7%] | 15/90 = 16.7% [10.4%, 25.7%] |
+| `ollama` | 2/90 = 2.2% [0.6%, 7.7%] | 17/90 = 18.9% [12.1%, 28.2%] |
+| `pandas` | 0/90 = 0.0% [0.0%, 4.1%] | 9/90 = 10.0% [5.4%, 17.9%] |
+| **all four** | 5/360 = 1.4% [0.6%, 3.2%] | 59/360 = 16.4% [12.9%, 20.6%] |
 
 | the Reader's type | the label it chose | issues |
 |---|---|---|
 | `feature_request` | `label_question` | 12 |
 | `feature_request` | `label_bug` | 1 |
 
-4 of the 13 have a type label on GitHub. It agrees with the Reader's type in 4 of them, so there the type was right and the chosen label wrong.
+4 of the 13 with a contradictory label have a type label on GitHub. It agrees with the Reader's type in 4 of them, so there the type was right and the chosen label wrong.
 
-The check was added because of these same issues, so this shows what it does to them and not how often it will fire on others.
+Both changes were made because of these same issues, so this shows what they do to them and not how often they will fire on others.
 
 ## What this cannot show
 

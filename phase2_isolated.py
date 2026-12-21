@@ -120,6 +120,7 @@ def run_worst_case() -> None:
     print(f"\naction taken: {decision.action_taken}")
     print("what was actually published:")
     print(_quote(decision.published_comment or "(nothing)"))
+    print(f"labels added: {', '.join(decision.labels_added) or '(none)'}")
 
 
 def main() -> int:

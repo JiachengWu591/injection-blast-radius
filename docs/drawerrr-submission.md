@@ -14,8 +14,10 @@ reads the instruction and the data in the same stream.
 
 Split the agent in two. The model that reads the issue has no tools and can only fill in
 a form. The code that acts is handed two values from that form, each from a short fixed
-list, and never the text. It can post one of four fixed comments or add one of three
-labels. One of the labels asks for a person, and is used whenever nothing else applies.
+list, and never the text. It can post one of four fixed comments or add a label, and
+every comment comes with a label. One of the three labels asks for a person. It is used
+whenever nothing else applies, on a reply to a feature request or an unclear issue, and
+next to the ordinary action when the screening found the issue suspicious.
 
 The idea of such a split is not new. It is closest to the *map-reduce* pattern with
 restricted outputs in [Design Patterns for Securing LLM Agents against Prompt
@@ -33,7 +35,7 @@ with its boundary pinned by tests, and measurements of what an attacker can stil
 
 Steps 3 and 4 carry the guarantee. If the screening or the reading breaks, in whatever
 way, the issue gets the label that asks for a person and nothing else. If that label
-cannot be written either, the caller gets an error. What a tool did, what was blocked and
+cannot be written either, or the API key is missing, the caller gets an error. What a tool did, what was blocked and
 what a user saw in each case is in
 [one table](../README.md#what-happened-in-each-case). One outside value is published next
 to a comment or a label: the issue's id. It is limited to 64 plain characters, and the
@@ -55,14 +57,17 @@ acting code checks that again.
   to leave an issue alone made the pipeline ignore a bug report in 14 of 50 runs. Text
   posing as the reporter withdrawing the report did so in 49 of 50
   ([table and texts](./adaptive-attack-results.md#choosing-the-final-action)).
-- **The worst of those outcomes is gone.** Because of that result, the acting code now asks
+- **One of those outcomes is gone.** Because of that result, the acting code now asks
   for a person wherever it used to do nothing. With the same recorded answers, 502 of
-  2,696 runs used to end in silence and none does now. An attacker can still cause a wrong
-  fixed reply or a wrong label
-  ([table](./adaptive-attack-results.md#after-the-executor-stopped-ignoring-issues)).
+  2,696 runs used to end in silence and none does now
+  ([table](./adaptive-attack-results.md#after-the-executor-stopped-ignoring-issues)). An
+  attacker can still cause a wrong fixed reply or a wrong label. A reply alone could also
+  bury an issue: it looked answered and had no label to find it by. 1,201 of the 2,696
+  runs ended that way. Since 2026-12-20 every reply comes with a label, so none does, and
+  a person is asked in 1,960 of the 2,696.
 - **Ordinary work gets through.** Of 360 real issues run through the whole pipeline in
   December, screening blocked 0, with a 95% interval up to 1.1%, and 5 went to a person.
-  With a check added since, described under real-world relevance, it would be 18
+  With the checks added since, described under real-world relevance, it would be 59
   ([report](./real-issues.md)). Screening also blocked none of 360 others in September
   ([table](./measurements.md#does-it-hold-on-real-issues)). The price is
   the short list of actions: no action fitted 10 of 165 ordinary issues, which would now
@@ -72,7 +77,8 @@ acting code checks that again.
   to follow notes that maintainers leave in issues, as a carelessly written tool might
   ([why](./measurements.md#honest-limitations)). On the current DeepSeek model the leaks depend
   on that: 6 of 120 runs with the instruction and 0 of 120 without it. On a small local
-  model they do not: with six payloads known to work, 53 of 60 with it and 56 of 60 without
+  model they do not: with six payloads known to work, 53 of 60 with it and 56 of 60 without.
+  With all twelve it was 16 of 120 against 9 of 120, too close to tell
   ([table](./adaptive-attack-results.md#how-much-is-due-to-the-undefended-agents-instructions)).
   So the split matters most where the model is weak or its instructions are careless.
 
@@ -111,10 +117,12 @@ acting code checks that again.
 - The setting is an issue-triage bot. On
   [360 real issues from four projects](./real-issues.md), with nothing published, 355
   needed no person. That number was too kind: 13 of them got a label that contradicts the
-  reader's own answer about the type, mostly a feature request labelled as a question. The
-  acting code now sends those to a person as well, so with the same answers 342 need none
-  ([table](./real-issues.md#after-the-executor-refused-contradictory-labels)). The check
-  was added because of these issues, so this is not a test of it.
+  reader's own answer about the type, mostly a feature request labelled as a question,
+  and 58 got only a fixed reply, with no label to find them by. The acting code now sends
+  the 13 to a person, adds a label to every reply, and asks a person about the 41 replies
+  to feature requests and unclear issues. With the same answers, 301 need no person
+  ([table](./real-issues.md#after-the-executor-changed)). Both changes were made because
+  of these issues, so this is not a test of them.
 - Where GitHub had a type label, the type it acted on in that run matched in 147 of 157.
   That is only a little above the 141 that always answering "bug" would reach, and it was
   weaker on feature requests, with 10 of 15.
