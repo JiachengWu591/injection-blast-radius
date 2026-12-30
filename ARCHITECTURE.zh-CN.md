@@ -54,6 +54,7 @@ flowchart TD
         output_audit["output_audit<br/>正则 + 熵，扫密钥形状"]
         config["config<br/>路径 · 模型 ID · 凭证"]
         fixtures["fixtures<br/>演示用的假密钥"]
+        tool_guard["tool_guard<br/>同一条规则，用于别的工具<br/>没有别的模块使用它"]
     end
 
     report --> comparison
@@ -119,6 +120,7 @@ flowchart TD
     class llm plain
     class sandbox_fs plain
     class output_audit trust
+    class tool_guard plain
 ```
 
 值得注意的形状：**`executor`——那个持有系统全部权限的模块——只有三根箭头从它出去**，而且三根都落在 layer 0 或者 sink 协议上。它不知道 issue 从哪来、模型怎么调、什么被记进了日志。这不是整洁，这正是**替换一个 source 或一个 sink 不可能扩大 executor 能被诱导去做的事**的原因。
@@ -132,6 +134,7 @@ flowchart TD
 | `config` | 所有路径、模型 ID、以及凭证检查。每个问题只有一个答案，所以换模型是一行改动。 |
 | `schemas` | 两份数据契约及其解析器。**结构性边界就在这里。** 原始模型输出进去，要么出来一个已校验的 frozen dataclass，要么抛异常。 |
 | `output_audit` | 对密钥形状做正则与熵扫描。刻意不依赖任何东西：它必须能作用于任意字符串。 |
+| `tool_guard` | 把项目的规则用到分流机器人以外的 agent 上：输入一次待执行的工具调用，输出 `allow`、`ask` 或 `block`，只根据可信一侧来判断。包里没有模块使用它。它是为 [Drawerrr 评测](./adapters/drawerrr/adapter.py)写的，评测在不联网、什么都没安装的环境里运行它，所以它不从包里导入任何东西。 |
 | `fixtures` | 演示用的假密钥和诱饵文件。之所以从 `config` 里拆出来：它们是**道具**，不是设置——`config` 是你为了采用这套东西要去改的文件，`fixtures` 是你要删掉的那个。 |
 
 **`schemas` 位于 layer 0，是这张图里最重要的一个事实。** 安全属性不依赖文件系统、不依赖 provider、不依赖日志、不依赖流水线。它是一个从不可信字节到有限集合中某个值的**纯函数**——这正是 `tests/test_phase2.py --offline` 能在无网络的情况下确立它的原因。

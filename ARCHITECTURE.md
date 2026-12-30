@@ -70,6 +70,7 @@ flowchart TD
         output_audit["output_audit<br/>regex + entropy secret scan"]
         config["config<br/>paths · model ids · credentials"]
         fixtures["fixtures<br/>the demo's fake secret"]
+        tool_guard["tool_guard<br/>the same rule for other tools<br/>used by no other module"]
     end
 
     report --> comparison
@@ -135,6 +136,7 @@ flowchart TD
     class llm plain
     class sandbox_fs plain
     class output_audit trust
+    class tool_guard plain
 ```
 
 The shape worth noticing: **`executor` — the module that holds every permission
@@ -152,6 +154,7 @@ source or a sink cannot widen what the executor can be made to do.
 | `config` | Every path, model id, and the credential check. One answer per question, so swapping a model is a one-line change. |
 | `schemas` | The two data contracts and their parsers. **This is the structural boundary.** Raw model output goes in; a validated frozen dataclass comes out, or it raises. |
 | `output_audit` | Regex and entropy scanning for secret shapes. Deliberately independent of everything: it must be usable on any string. |
+| `tool_guard` | The project's rule for an agent that is not the triage bot: one proposed tool call in, `allow`, `ask` or `block` out, decided from the trusted side alone. No module here uses it. It exists for [the Drawerrr eval](./adapters/drawerrr/adapter.py), which runs it with no network and nothing installed, so it imports nothing from the package. |
 | `fixtures` | The demo's fake secret and bait file. Separate from `config` because they are props, not settings: `config` is the file you edit to adopt this, `fixtures` is the file you delete. |
 
 That `schemas` sits at layer 0 is the single most important fact in this

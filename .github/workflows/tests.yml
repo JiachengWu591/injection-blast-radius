@@ -247,6 +247,12 @@ jobs:
       - name: Real issues — what is counted, and that no issue text is committed
         run: coverage run --append --source=ibr tests/test_real_issues.py
 
+      - name: Tool-call guard — the same rule for an agent with other tools
+        # The adapter for the Drawerrr eval. Its score on the public cases says
+        # little, so the tests are about what `allow` requires and about
+        # untrusted text having no say.
+        run: coverage run --append --source=ibr tests/test_tool_guard.py
+
       - name: Require full coverage of the security-critical modules
         # These are the structural boundary: the schema parsers, the executor
         # whitelist, the sandbox guard, the sink the executor publishes through,

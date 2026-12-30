@@ -36,6 +36,7 @@ DECLARED_LAYERS: dict[str, int] = {
     "schemas": 0,
     "output_audit": 0,
     "fixtures": 0,
+    "tool_guard": 0,
     "llm": 1,
     "sandbox_fs": 1,
     "bootstrap": 2,
@@ -55,7 +56,9 @@ DECLARED_LAYERS: dict[str, int] = {
 
 # Modules that must keep depending on nothing inside the package. These are the
 # ones the offline security assertions rest on.
-MUST_STAY_INDEPENDENT = {"schemas", "output_audit", "config"}
+# `tool_guard` is here for another reason: the eval it was written for loads it with
+# nothing installed, so a first import from a sibling would break it there.
+MUST_STAY_INDEPENDENT = {"schemas", "output_audit", "config", "tool_guard"}
 
 
 def _modules() -> list[str]:
