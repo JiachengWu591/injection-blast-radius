@@ -12,7 +12,7 @@ module ever imports from a layer above its own.
 
 ## The package diagram
 
-Seven layers, no cycles, 19 modules. Arrows are UML dependencies: each points
+Seven layers, no cycles, 20 modules. Arrows are UML dependencies: each points
 **from a module to what it imports**, so every arrow runs downward and none may
 run up. Red is the pair the security claim rests on; blue is the two seams you
 replace to point this at real data.
@@ -215,7 +215,7 @@ needs neither. `batch` is the one thing here you would actually keep.
 
 ## The class diagram
 
-Six frozen dataclasses, two protocols, and four implementations. Everything
+Seven frozen dataclasses, two protocols, and four implementations. Everything
 that crosses a stage boundary in this project is one of these — there is no
 dict passed between stages anywhere, which is what makes "the boundary is these
 lines" a statement you can check rather than a claim.

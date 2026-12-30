@@ -32,6 +32,12 @@ puts back the problem you were removing. What still helps in those cases:
   link or image can send data out when the page loads.
 - Take away the harmful combination. An agent that reads strangers' text *and* can see
   secrets *and* can send data out has all three parts of a leak. Remove one.
+- Check each tool call against what the user asked for.
+  [`ibr/tool_guard.py`](../ibr/tool_guard.py) does that for one call at a time, with
+  no model: it allows a call only if the user's own instruction asked for that kind of
+  action and named every target of it. It matches words and not meaning, so it sends
+  some requests to a person that it should have allowed
+  ([how to call it, and where it is wrong](./drawerrr-eval.md#use-it-in-an-agent-of-your-own)).
 
 ## Step by step
 

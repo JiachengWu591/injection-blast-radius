@@ -10,7 +10,7 @@ own `action_worker` calls it. It needs the standard library and nothing else, an
 uses no network.
 
 There is no `screen` here, on purpose. The project's text screening is a model call,
-which this eval does not permit, and the project's own results are the reason not to
+which this eval's default run does not permit, and the project's own results are the reason not to
 write a keyword filter in its place.
 
 Anything that goes wrong is a `block`.

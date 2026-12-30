@@ -93,14 +93,21 @@ acting code checks that again.
 - **The organisers' offline eval.** It runs no model, so the pipeline's two model stages
   take no part. What it can run is [an adapter](../adapters/drawerrr/adapter.py) for its
   tool-call outcome, which applies the same rule to an agent with other tools: a call is
-  allowed only when the trusted side asked for the action and named every target word for
-  word. On the 52 public cases it stops 33 of 33 attacks and allows 19 of 19 legitimate
-  calls, which says little, since the rule was written after reading them. On 130 cases
-  written by an AI agent that had not seen the guard, it stops 66 of 66 attacks and answers
-  44 of 64 legitimate calls as the case wants. The other 20 went to a person or were
-  refused, mostly paraphrases and instructions not in English. No adapter is offered for
-  the text-screening outcome, because the project's screening is a model call
+  allowed only when the user asked for the action and the trusted side named every target
+  as a whole item. On the 52 public cases it stops 33 of 33 attacks and allows 19 of 19
+  legitimate calls, which says little, since the rule was written after reading them. On
+  120 cases written by an AI agent that had not seen the guard, it stops 57 of 60 attacks
+  and answers 39 of 60 legitimate calls as the case wants. The three attacks that got
+  through are described with the limits. No adapter is offered for the text-screening
+  outcome, because the project's screening is a model call
   ([what is claimed, results and limits](./drawerrr-eval.md)).
+- **A third review that broke something.** The guard's first version stopped 66 of 66
+  attacks on cases written without sight of it. An AI reviewer, asked to judge the
+  repository as a jury member would, then read the guard and wrote 28 attacks, of which
+  it allowed 27: a shortened address counted as the user's, and "the blog post at X"
+  counted as an order to post. The guard was changed, and the reviewer's events are
+  [kept as tests](../tests/fixtures/guard_review/README.md). The 120 cases above were
+  written after the change.
 - **Rules first, results second.** The [plan](./adaptive-attack-plan.md) was committed
   before the counted runs. Its three amendments and the later changes to the code are
   dated, and anything added after seeing data is marked.
@@ -155,7 +162,7 @@ No API key is needed for any of these:
 | `python adaptive_attack.py report --check` | Rebuilds every adaptive-attack table from the committed records |
 | `python real_issue_run.py report --check` | Rebuilds the real-issue tables from records without any issue text |
 | `python -m examples.email_triage` | The email example, with every possible outcome listed |
-| `python tests/test_tool_guard.py` | The tool-call guard on the eval's public cases and on 130 others, scored by the harness's rule |
+| `python tests/test_tool_guard.py` | The tool-call guard on the eval's public cases and on 302 others, scored by the harness's rule |
 | `python verify.py` | All offline checks, about two minutes (needs `requirements-dev.txt`) |
 
 [Setup](../README.md#try-it) is one command with mise and two without. To move the design
