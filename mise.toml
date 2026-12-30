@@ -4,7 +4,7 @@
 #
 # mise installs the pinned Python and uv, creates .venv, installs the
 # dependencies, and runs the full comparison from recorded API exchanges — no
-# API key, no network, no manual setup. See README.md "Run it".
+# API key, no network, no manual setup. See README.md "Try it".
 
 [tools]
 # Pinned rather than ">=3.12": this project uses `match` and `is_relative_to`,

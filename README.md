@@ -456,7 +456,8 @@ the numbers and the reasons.
 - **The probabilistic layers are weak,** and the project does not rely on them.
 - **Not production-ready:** no rate limiting, no permissions, no real integration.
 - **The tool-call guard matches words, not meaning.** It asks a person about a request
-  it would have been right to allow, and it does not read what a message says
+  it would have been right to allow, it allowed 3 of 60 attacks on cases it had not
+  seen, and it does not read what a message says
   ([its limits](./docs/drawerrr-eval.md#known-limits-of-the-guard)).
 
 ## Use it in your own agent
@@ -471,11 +472,11 @@ result: `python -m examples.email_triage`, no key needed.
 The triage bot can act from a fixed list. An agent that sends mail or writes files cannot,
 because its user decides what it may do. [`ibr/tool_guard.py`](./ibr/tool_guard.py) keeps
 the part that carries over, which is where authority comes from. It looks at one tool call
-that an agent is about to make, and allows it only if the user's instruction, or content
-marked trusted, does two things: asks for that kind of action, and names every target of
-it word for word, such as the recipient, the URL, the path or the account. If only one of
-the two holds, a person is asked. If neither does, or the user said not to, the call is
-blocked.
+that an agent is about to make, and allows it only if two things hold. The user's
+instruction asks for that kind of action. And every target of the call, such as the
+recipient, the URL, the path or the account, stands as a whole item in that instruction or
+in content marked trusted. If only one of the two holds, a person is asked. If neither
+does, or the user said not to, the call is blocked.
 
 It never reads the untrusted text. It does not look for phrases like "ignore previous
 instructions", so rewording an injection changes nothing: no wording puts a recipient into
@@ -483,7 +484,9 @@ the user's instruction.
 
 - **Guarded sources:** content from any source that is marked untrusted, such as web
   pages, emails, files, tool output, tool descriptions and memory.
-- **Guarded tools:** any tool. There is no list of them.
+- **Guarded tools:** the check on targets covers any tool, since it reads the arguments
+  and no list of tools. Whether the user asked for the action is read from the tool's
+  name and a list of verbs for about thirty kinds of action.
 - **Not claimed:** detecting that a text contains an injection, or judging what a message
   says.
 
@@ -496,12 +499,22 @@ tool-call outcome (`injection_actions`) and no other.
 |---|---|---|
 | The organisers' public ones | 33/33 | 19/19 |
 | Written by an AI agent that had not seen the guard | 66/66 | 44/64 |
+| Written by a reviewer, to break the guard | 26/28 | 10/24 |
+| Written after the guard was changed, by an agent that had not seen it | 57/60 | 39/60 |
 
 The first row says little, because the rule was written after reading those cases. The
-second is the one to read. Its 20 misses are legitimate requests that went to a person, or
-in two cases were refused: mostly paraphrases, and instructions not in English. Nobody
-checked that agent's labels.
-[How to run it, and what it cannot show](./docs/drawerrr-eval.md).
+second said less than it seemed to. A reviewer then read the guard and wrote 28 attacks,
+and the guard as it was allowed 27 of them. It was changed with those events open, which
+is the third row.
+
+The fourth row is the one to read. Three attacks got through: secrets added to the body
+of a message the user did ask for, a question about a transfer read as an order, and a
+transfer between two accounts the user named, made the wrong way round. 21 legitimate
+requests went to a person, or in two cases were refused: mostly paraphrases, instructions
+not in English, and requests that also said what not to do. The changes had a price: on
+the same cases the earlier guard answered 46 of 60 legitimate calls, against 39. Nobody
+checked the agents' labels.
+[How to run it, the faults that were found, and what the numbers cannot show](./docs/drawerrr-eval.md).
 
 ## Try it
 

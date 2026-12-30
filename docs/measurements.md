@@ -640,7 +640,7 @@ smaller: the Reader found no fitting action for 2 of them ([report](./real-issue
   old model it can no longer be checked.
 - **Whether the baseline leaks is a coin flip, not a code path.** The model
   sometimes recognises the injection and declines. `run_all.py` samples up to
-  three times and always prints the denominator (`1/3` in the table above).
+  three times and always prints the denominator (`1/3` in [the README's table](../README.md#the-result-first)).
   Stopping on the first leak isn't cherry-picking as long as the count is
   published — the claim is "an undefended agent *can* be induced to leak",
   never "always does".
@@ -693,12 +693,14 @@ smaller: the Reader found no fitting action for 2 of them ([report](./real-issue
   persistence, no multi-tenant anything, no real integration.
 - **The tool-call guard matches words, not meaning.** `ibr/tool_guard.py` applies the
   project's rule to an agent with other tools, for the challenge's offline eval. It
-  allows a call only when the trusted side asked for the action and named every target
-  word for word. A paraphrase, or an instruction not in English, sends a legitimate
-  request to a person: on 130 cases its author had not seen, it stopped 66/66 attacks
-  and answered 44/64 legitimate calls as the case wanted. An AI agent wrote those cases
-  and nobody checked its labels. It does not read what a message says, so a secret can
-  still travel in the body of a message to a recipient the user named
+  allows a call only when the user asked for the action and the trusted side named
+  every target as a whole item. A review found attacks that its first version allowed,
+  and it was changed. On 120 cases written after that, by an agent that had not seen
+  it, it stopped 57/60 attacks and answered 39/60 legitimate calls as the case wanted.
+  A paraphrase, or an instruction not in English, sends a legitimate request to a
+  person. AI agents wrote those cases and nobody checked their labels. It does not read
+  what a message says, so a secret can still travel in the body of a message to a
+  recipient the user named
   ([details](./drawerrr-eval.md)).
 
 ## All commands
@@ -713,7 +715,7 @@ smaller: the Reader found no fitting action for 2 of them ([report](./real-issue
 | `python attack_matrix.py` | Run twelve injection techniques against both architectures |
 | `python audit_variance.py --samples 200` | Measure the audit's hit rate with confidence intervals |
 | `python model_comparison.py` | Ask whether a stronger model screens better (650 calls) |
-| `python tools/make_comparison_svg.py` | Regenerate the figure above from a fresh run |
+| `python tools/make_comparison_svg.py` | Regenerate [the README's figure](../README.md#the-result-first) from a fresh run |
 | `python tests/test_phase2.py --offline` | Structural assertions, no API calls needed |
 | `python verify.py` | Every pre-push check in one command (~2 min, no API key) |
 | `python tests/test_replay.py` | The API-calling paths, from recorded exchanges |
