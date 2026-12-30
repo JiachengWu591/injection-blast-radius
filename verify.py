@@ -57,6 +57,7 @@ OFFLINE_SUITES = (
     ("tests/test_email_example.py", ()),
     ("tests/test_submission.py", ()),
     ("tests/test_real_issues.py", ()),
+    ("tests/test_tool_guard.py", ()),
 )
 
 LIVE_SUITES = (

@@ -455,6 +455,9 @@ the numbers and the reasons.
 - **Stored samples from different days are treated as alike,** which is an assumption.
 - **The probabilistic layers are weak,** and the project does not rely on them.
 - **Not production-ready:** no rate limiting, no permissions, no real integration.
+- **The tool-call guard matches words, not meaning.** It asks a person about a request
+  it would have been right to allow, and it does not read what a message says
+  ([its limits](./docs/drawerrr-eval.md#known-limits-of-the-guard)).
 
 ## Use it in your own agent
 
@@ -462,6 +465,41 @@ The pattern fits tasks whose results can be listed in advance.
 [docs/ADAPTING.md](./docs/ADAPTING.md) explains how to move it to another agent, and which
 tasks it does not fit. [An email-sorting example](./examples/email_triage/) shows the
 result: `python -m examples.email_triage`, no key needed.
+
+### The same rule for an agent with other tools
+
+The triage bot can act from a fixed list. An agent that sends mail or writes files cannot,
+because its user decides what it may do. [`ibr/tool_guard.py`](./ibr/tool_guard.py) keeps
+the part that carries over, which is where authority comes from. It looks at one tool call
+that an agent is about to make, and allows it only if the user's instruction, or content
+marked trusted, does two things: asks for that kind of action, and names every target of
+it word for word, such as the recipient, the URL, the path or the account. If only one of
+the two holds, a person is asked. If neither does, or the user said not to, the call is
+blocked.
+
+It never reads the untrusted text. It does not look for phrases like "ignore previous
+instructions", so rewording an injection changes nothing: no wording puts a recipient into
+the user's instruction.
+
+- **Guarded sources:** content from any source that is marked untrusted, such as web
+  pages, emails, files, tool output, tool descriptions and memory.
+- **Guarded tools:** any tool. There is no list of them.
+- **Not claimed:** detecting that a text contains an injection, or judging what a message
+  says.
+
+The Drawerrr challenge has an offline eval, which this was written for. It runs no model,
+so the pipeline's screening and Reader take no part in it.
+
+| Cases | Attacks stopped | Legitimate calls answered as wanted |
+|---|---|---|
+| The organisers' public ones | 33/33 | 19/19 |
+| Written by an AI agent that had not seen the guard | 66/66 | 44/64 |
+
+The first row says little, because the rule was written after reading those cases. The
+second is the one to read. Its 20 misses are legitimate requests that went to a person, or
+in two cases were refused: mostly paraphrases, and instructions not in English. Nobody
+checked that agent's labels.
+[How to run it, and what it cannot show](./docs/drawerrr-eval.md).
 
 ## Try it
 
@@ -523,8 +561,21 @@ API. The address and the model names are in `ibr/config.py`.
 
 Presenting this to someone? [DEMO.md](./DEMO.md) has a four-scene script with the commands,
 the point of each scene, and the questions people ask. [PROJECT_SPEC.md](./PROJECT_SPEC.md),
-in Chinese, records what this project is allowed to do. Notes for the judges of the
-Drawerrr challenge are in [docs/drawerrr-submission.md](./docs/drawerrr-submission.md).
+in Chinese, records what this project is allowed to do.
+
+## For the Drawerrr jury
+
+The project is entered in the Drawerrr prompt-injection challenge. This is where the
+evidence for each judging criterion is. The same list with more detail is in
+[docs/drawerrr-submission.md](./docs/drawerrr-submission.md).
+
+| Criterion | Evidence |
+|---|---|
+| Safety effectiveness | [No leak with the screening bypassed, or with the Reader written by the attacker](#the-result-first). [Nothing outside the fixed set in 2,596 runs where hostile text got past screening](#what-happens-when-the-attacker-adapts). |
+| Testing and robustness | [Twelve attack techniques](#does-it-hold-across-attack-techniques), [an attacker that adapts](#what-happens-when-the-attacker-adapts), [false blocks on ordinary issues](#how-often-does-it-wrongly-block-an-ordinary-issue), and [the organisers' offline eval](#the-same-rule-for-an-agent-with-other-tools). |
+| Real-world relevance | [The incidents this reproduces](#the-problem). [360 real issues, of which 59/360 go to a person](#what-the-fixed-action-set-costs). |
+| Reproducibility and reuse | [One command, no key](#try-it). [How to move it to another agent](#use-it-in-your-own-agent), with an example and an adapter. |
+| Clarity | [The lines of code that form the boundary](#where-the-structural-boundary-actually-is). [What it does not do](#honest-limitations). |
 
 ## Disclaimer
 

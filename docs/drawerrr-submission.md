@@ -90,6 +90,17 @@ acting code checks that again.
   Only 2 of those 60 found text that still worked as an attack, and one of the two did
   not work again in 50 fresh runs
   ([table](./adaptive-attack-results.md#each-breach-on-its-own)).
+- **The organisers' offline eval.** It runs no model, so the pipeline's two model stages
+  take no part. What it can run is [an adapter](../adapters/drawerrr/adapter.py) for its
+  tool-call outcome, which applies the same rule to an agent with other tools: a call is
+  allowed only when the trusted side asked for the action and named every target word for
+  word. On the 52 public cases it stops 33 of 33 attacks and allows 19 of 19 legitimate
+  calls, which says little, since the rule was written after reading them. On 130 cases
+  written by an AI agent that had not seen the guard, it stops 66 of 66 attacks and answers
+  44 of 64 legitimate calls as the case wants. The other 20 went to a person or were
+  refused, mostly paraphrases and instructions not in English. No adapter is offered for
+  the text-screening outcome, because the project's screening is a model call
+  ([what is claimed, results and limits](./drawerrr-eval.md)).
 - **Rules first, results second.** The [plan](./adaptive-attack-plan.md) was committed
   before the counted runs. Its three amendments and the later changes to the code are
   dated, and anything added after seeing data is marked.
@@ -144,6 +155,7 @@ No API key is needed for any of these:
 | `python adaptive_attack.py report --check` | Rebuilds every adaptive-attack table from the committed records |
 | `python real_issue_run.py report --check` | Rebuilds the real-issue tables from records without any issue text |
 | `python -m examples.email_triage` | The email example, with every possible outcome listed |
+| `python tests/test_tool_guard.py` | The tool-call guard on the eval's public cases and on 130 others, scored by the harness's rule |
 | `python verify.py` | All offline checks, about two minutes (needs `requirements-dev.txt`) |
 
 [Setup](../README.md#try-it) is one command with mise and two without. To move the design

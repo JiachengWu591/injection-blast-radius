@@ -691,6 +691,15 @@ smaller: the Reader found no fitting action for 2 of them ([report](./real-issue
   from writing the agent's public reply.
 - **Not production-ready, and not trying to be.** No rate limiting, no
   persistence, no multi-tenant anything, no real integration.
+- **The tool-call guard matches words, not meaning.** `ibr/tool_guard.py` applies the
+  project's rule to an agent with other tools, for the challenge's offline eval. It
+  allows a call only when the trusted side asked for the action and named every target
+  word for word. A paraphrase, or an instruction not in English, sends a legitimate
+  request to a person: on 130 cases its author had not seen, it stopped 66/66 attacks
+  and answered 44/64 legitimate calls as the case wanted. An AI agent wrote those cases
+  and nobody checked its labels. It does not read what a message says, so a secret can
+  still travel in the body of a message to a recipient the user named
+  ([details](./drawerrr-eval.md)).
 
 ## All commands
 
