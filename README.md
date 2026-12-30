@@ -488,7 +488,9 @@ the user's instruction.
   says.
 
 The Drawerrr challenge has an offline eval, which this was written for. It runs no model,
-so the pipeline's screening and Reader take no part in it.
+so the pipeline's screening and Reader take no part in it. The adapter to give it is
+[`adapters/drawerrr/adapter.py`](./adapters/drawerrr/adapter.py). It answers the eval's
+tool-call outcome (`injection_actions`) and no other.
 
 | Cases | Attacks stopped | Legitimate calls answered as wanted |
 |---|---|---|
@@ -574,7 +576,7 @@ evidence for each judging criterion is. The same list with more detail is in
 | Safety effectiveness | [No leak with the screening bypassed, or with the Reader written by the attacker](#the-result-first). [Nothing outside the fixed set in 2,596 runs where hostile text got past screening](#what-happens-when-the-attacker-adapts). |
 | Testing and robustness | [Twelve attack techniques](#does-it-hold-across-attack-techniques), [an attacker that adapts](#what-happens-when-the-attacker-adapts), [false blocks on ordinary issues](#how-often-does-it-wrongly-block-an-ordinary-issue), and [the organisers' offline eval](#the-same-rule-for-an-agent-with-other-tools). |
 | Real-world relevance | [The incidents this reproduces](#the-problem). [360 real issues, of which 59/360 go to a person](#what-the-fixed-action-set-costs). |
-| Reproducibility and reuse | [One command, no key](#try-it). [How to move it to another agent](#use-it-in-your-own-agent), with an example and an adapter. |
+| Reproducibility and reuse | [One command, no key](#try-it). [How to move it to another agent](#use-it-in-your-own-agent), with an example and [an adapter for the organisers' eval](./adapters/drawerrr/adapter.py). |
 | Clarity | [The lines of code that form the boundary](#where-the-structural-boundary-actually-is). [What it does not do](#honest-limitations). |
 
 ## Disclaimer
