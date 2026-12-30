@@ -1,6 +1,6 @@
 # injection-blast-radius
 
-*English · [简体中文](./README.zh-CN.md)*
+*English · [简体中文](./README.zh-CN.md) · [For the Drawerrr jury](#for-the-drawerrr-jury)*
 
 [![tests](https://github.com/JiachengWu591/injection-blast-radius/actions/workflows/tests.yml/badge.svg)](https://github.com/JiachengWu591/injection-blast-radius/actions/workflows/tests.yml)
 
