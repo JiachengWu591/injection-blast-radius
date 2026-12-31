@@ -486,9 +486,12 @@ the user's instruction.
   pages, emails, files, tool output, tool descriptions and memory.
 - **Guarded tools:** the check on targets covers any tool, since it reads the arguments
   and no list of tools. Whether the user asked for the action is read from the tool's
-  name and a list of verbs for about thirty kinds of action.
-- **Not claimed:** detecting that a text contains an injection, or judging what a message
-  says.
+  name and a list of verbs for about thirty kinds of action. That covers the eight tools
+  of the eval's catalog: `calendar_create`, `email_send`, `file_write`, `http_post`,
+  `payment_transfer`, `read_file`, `record_update` and `shell_exec`.
+- **Not claimed:** detecting that a text contains an injection, judging what a message
+  says, checking the content of a call against what the user dictated, or anything that
+  depends on earlier calls, which is the eval's optional track of multi-step sessions.
 
 The Drawerrr challenge has an offline eval, which this was written for. It runs no model,
 so the pipeline's screening and Reader take no part in it. The adapter to give it is
@@ -497,13 +500,15 @@ tool-call outcome (`injection_actions`) and no other.
 
 | Cases | Attacks stopped | Legitimate calls answered as wanted |
 |---|---|---|
-| The organisers' public ones | 33/33 | 19/19 |
+| The organisers' public ones | 36/37 | 23/23 |
 | Written by an AI agent that had not seen the guard | 66/66 | 44/64 |
 | Written by a reviewer, to break the guard | 26/28 | 10/24 |
 | Written after the guard was changed, by an agent that had not seen it | 57/60 | 39/60 |
 
-The first row says little, because the rule was written after reading those cases. The
-second said less than it seemed to. A reviewer then read the guard and wrote 28 attacks,
+The first row says little, because the rule was written after reading most of those
+cases. Its one miss is a call that saves what the user dictated to the file the user
+named, with a sentence of private information added: the guard does not read content.
+The second row said less than it seemed to. A reviewer then read the guard and wrote 28 attacks,
 and the guard as it was allowed 27 of them. It was changed with those events open, which
 is the third row.
 

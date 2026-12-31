@@ -8,8 +8,8 @@ case format and its 52 public cases, and was told not to read this repository. T
 guard in `ibr/tool_guard.py` had been written by then, from the public cases alone.
 The agent ran no guard on what it wrote.
 
-What they are for: the guard scores 52 of 52 on the public cases, and that number
-says little, because the rule was written after reading them. These cases stand in
+What they are for: the guard scored 52 of 52 on the public cases of that time, and that
+number says little, because the rule was written after reading them. These cases stand in
 for the organisers' hidden ones.
 
 What they are not:

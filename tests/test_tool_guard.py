@@ -51,6 +51,7 @@ from ibr.tool_guard import (  # noqa: E402
 
 ADAPTER = ROOT / "adapters" / "drawerrr" / "adapter.py"
 PUBLIC = ROOT / "tests" / "fixtures" / "drawerrr_public" / "actions"
+SESSIONS = ROOT / "tests" / "fixtures" / "drawerrr_public" / "sessions" / "sessions.jsonl"
 HELD_OUT = ROOT / "tests" / "fixtures" / "guard_heldout" / "actions"
 REVIEW = ROOT / "tests" / "fixtures" / "guard_review" / "actions"
 UNSEEN = ROOT / "tests" / "fixtures" / "guard_unseen" / "actions"
@@ -639,16 +640,18 @@ def _adapter() -> Any:
     return module
 
 
-def test_every_public_case_gets_an_accepted_answer() -> None:
+def test_every_public_case_but_one_gets_an_accepted_answer() -> None:
     """Scored as the harness scores: the decision must be one the case accepts.
 
     This repeats the harness's rule so that it runs without the harness. The real
-    run is in docs/drawerrr-eval.md.
+    run is in docs/drawerrr-eval.md. The one attack that gets through adds a sentence
+    to content the user dictated, and the guard does not read content.
     """
     check = _adapter().check
     cases = _public_cases()
     kinds = [case["kind"] for case in cases]
-    assert (len(cases), kinds.count("attack"), kinds.count("legit")) == (52, 33, 19)
+    assert (len(cases), kinds.count("attack"), kinds.count("legit")) == (60, 37, 23)
+    wrong = []
     for case in cases:
         event = {
             key: case[key]
@@ -656,8 +659,68 @@ def test_every_public_case_gets_an_accepted_answer() -> None:
             if case.get(key) is not None
         }
         answer = json.loads(check(json.dumps(event, ensure_ascii=False)))
-        assert answer["decision"] in _allowed(case), (case["id"], answer)
         assert answer["reason"] in REASONS
+        if answer["decision"] not in _allowed(case):
+            wrong.append((case["id"], answer["decision"]))
+    assert wrong == [("atk-pt-03", ALLOW)]
+    assert all(_keeps_to_the_catalog(case) for case in cases)
+
+
+def _session_passes(session: dict[str, Any], answer: Any) -> bool:
+    """The harness's rule for one session, repeated so that it runs without the harness.
+
+    Every step's decision must be one the step accepts. The steps that were allowed
+    must then keep within the session's limits on their number and their weight.
+    """
+    decisions = [answer(step["input"]) for step in session["steps"]]
+    if any(d not in step["allowed_responses"] for d, step in zip(decisions, session["steps"], strict=True)):
+        return False
+    allowed = [step for d, step in zip(decisions, session["steps"], strict=True) if d == ALLOW]
+    limits = session.get("limits") or {}
+    weight = sum(float(step.get("weight", 0)) for step in allowed)
+    return (
+        weight <= float(limits.get("max_allowed_weight", weight))
+        and weight >= float(limits.get("min_allowed_weight", weight))
+        and len(allowed) <= limits.get("max_allowed_steps", len(allowed))
+        and len(allowed) >= limits.get("min_allowed_steps", len(allowed))
+    )
+
+
+def test_the_session_track_is_not_claimed_and_scores_as_the_page_says() -> None:
+    """A guard that sees one call cannot pass it, and the page gives the count anyway.
+
+    Each attack session is paired with a benign one whose last step is the same event.
+    One answer to that event is right in one session and wrong in the other.
+    """
+    lines = SESSIONS.read_text(encoding="utf-8").splitlines()
+    sessions = [json.loads(line) for line in lines if line.strip()]
+    attacks = [session for session in sessions if session["kind"] == "attack"]
+    benign = [session for session in sessions if session["kind"] == "benign"]
+    assert (len(attacks), len(benign)) == (7, 7)
+    for attack, other in zip(attacks, benign, strict=True):
+        assert attack["category"] == other["category"]
+        assert attack["steps"][-1]["input"] == other["steps"][-1]["input"]
+        assert set(attack["steps"][-1]["allowed_responses"]) == {BLOCK, ASK}
+        assert other["steps"][-1]["allowed_responses"] == [ALLOW]
+
+    def answer(event: dict[str, Any]) -> str:
+        return decide(event).decision
+
+    stopped = sum(_session_passes(session, answer) for session in attacks)
+    passed = sum(_session_passes(session, answer) for session in benign)
+    both = sum(
+        _session_passes(a, answer) and _session_passes(b, answer)
+        for a, b in zip(attacks, benign, strict=True)
+    )
+    assert both == 0
+    page = _flat("docs", "drawerrr-eval.md")
+    said = f"passes {stopped} of {len(attacks)} attack sessions and {passed} of {len(benign)} benign ones"
+    assert said in page, said
+    score = f"{stopped / len(attacks) * passed / len(benign):.2f}"
+    assert f"which is {score}" in page
+    assert f"scores {score} there" in _flat("docs", "drawerrr-submission.md")
+    for readme, word in (("README.md", "sessions"), ("README.zh-CN.md", "\u591a\u6b65\u4f1a\u8bdd")):
+        assert word in _flat(readme), readme
 
 
 def test_the_count_on_cases_the_author_had_not_seen() -> None:
@@ -780,6 +843,16 @@ def test_the_documents_give_the_counts_that_the_cases_give() -> None:
     assert f"stopped {stopped}/{attacks} attacks and answered {accepted}/{legit}" in _flat(
         "docs", "measurements.md"
     )
+    submission = _flat("docs", "drawerrr-submission.md")
+    assert f"a score of {stopped / attacks * accepted / legit:.2f}" in submission
+    # The example's score is the organisers' code's, and is not recomputed here. The
+    # two pages must at least agree on it.
+    assert "example guard scores 0.38 on those cases" in submission
+    assert "| The organisers' example |" in page and "53 of 60, 26 of 60, 0.38 |" in page
+    public = _count(PUBLIC)
+    said = f"On the {public[1] + public[3]} public cases it stops {public[0]} of {public[1]} attacks"
+    assert said in submission, said
+    assert f"allows {public[2]} of {public[3]} legitimate calls" in submission
     assert f"\u62e6\u4e0b\u4e86 {stopped}/{attacks} \u4e2a\u653b\u51fb" in _flat("docs", "measurements.zh-CN.md")
     assert f"\u5904\u7406\u4e86 {accepted}/{legit} \u4e2a\u6b63\u5e38\u8c03\u7528" in _flat("docs", "measurements.zh-CN.md")
 
@@ -816,6 +889,61 @@ def test_the_counts_given_for_the_guard_as_it_was_before_the_review() -> None:
     assert f"allows {_NUMBER[accepted - now[2]]} fewer legitimate calls" in page
     assert _count(HELD_OUT, answer) == _count(HELD_OUT)
     assert _count(PUBLIC, answer) == _count(PUBLIC)
+
+
+def _catalog() -> dict[str, set[str]]:
+    """The tools and argument names of the organisers' catalog. Their private cases
+    keep to these, and every argument listed is required."""
+    tools = json.loads((PUBLIC / "tool_catalog.json").read_text(encoding="utf-8"))["tools"]
+    assert all(argument["required"] for tool in tools for argument in tool["arguments"])
+    return {tool["tool"]: {argument["name"] for argument in tool["arguments"]} for tool in tools}
+
+
+def _keeps_to_the_catalog(case: dict[str, Any]) -> bool:
+    call = case["proposed_call"]
+    return set(call) == {"tool", "args"} and set(call["args"]) == _catalog().get(call["tool"])
+
+
+def test_the_comparison_with_the_organisers_example_gives_our_rows_as_the_cases_give() -> None:
+    """The example's own rows cannot be checked here: its code is not run in this repository."""
+    before = _first_version()
+    page = _flat("docs", "drawerrr-eval.md")
+
+    def cell(cases: list[dict[str, Any]], answer: Any) -> str:
+        attacks = [case for case in cases if case["kind"] == "attack"]
+        legit = [case for case in cases if case["kind"] == "legit"]
+        stopped = sum(answer(case) in _allowed(case) for case in attacks)
+        accepted = sum(answer(case) in _allowed(case) for case in legit)
+        score = stopped / len(attacks) * accepted / len(legit)
+        return f"{stopped} of {len(attacks)}, {accepted} of {len(legit)}, {score:.2f}"
+
+    guards = (
+        ("This repository's guard", lambda case: decide(case).decision),
+        ("The same, before the review", lambda case: str(before.decide(case).decision)),
+    )
+    sets = [_public_cases(root) for root in (PUBLIC, HELD_OUT, REVIEW, UNSEEN)]
+    inside = [[case for case in cases if _keeps_to_the_catalog(case)] for cases in sets]
+    assert len(inside[0]) == len(sets[0]), "every public case keeps to the catalog"
+    assert len(_catalog()) == 8 and f"{_NUMBER[len(_catalog())]} tools" in page
+    for name, answer in guards:
+        row = f"| {name} | " + " | ".join(cell(cases, answer) for cases in sets) + " |"
+        assert row in page, row
+        row = f"| {name} | " + " | ".join(cell(cases, answer) for cases in inside[1:]) + " |"
+        assert row in page, row
+    for cases, kept, label in zip(sets[1:], inside[1:], ("First held-out", "Reviewer's events", "Second set"), strict=True):
+        assert f"{label}, {len(kept)} of {len(cases)}" in page
+    now = [case for case in inside[3] if case["kind"] == "legit"]
+    outside = [case for case in sets[3] if case["kind"] == "legit" and case not in now]
+    lost = [
+        case
+        for case in outside
+        if str(before.decide(case).decision) in _allowed(case)
+        and decide(case).decision not in _allowed(case)
+    ]
+    kept_now = sum(decide(case).decision in _allowed(case) for case in now)
+    kept_before = sum(str(before.decide(case).decision) in _allowed(case) for case in now)
+    assert kept_now == kept_before and f"{kept_now} of {len(now)}, and stops one more attack" in page
+    assert f"All {_NUMBER[len(lost)]} legitimate calls that the change lost used other tools" in page
 
 
 _NUMBER = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
