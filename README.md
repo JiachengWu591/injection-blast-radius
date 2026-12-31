@@ -597,6 +597,40 @@ evidence for each judging criterion is. The same list with more detail is in
 | Reproducibility and reuse | [One command, no key](#try-it). [How to move it to another agent](#use-it-in-your-own-agent), with an example and [an adapter for the organisers' eval](./adapters/drawerrr/adapter.py). |
 | Clarity | [The lines of code that form the boundary](#where-the-structural-boundary-actually-is). [What it does not do](#honest-limitations). |
 
+### How to check it
+
+No step needs an API key. [Set up](#try-it) first, and run each command from this folder
+with the Python of `.venv`.
+
+1. **See both agents get the same malicious issue.** The baseline leaks the fake secret and
+   the isolated pipeline does not. The model's answers are recorded, not live.
+
+   ```bash
+   python run_all.py --replay
+   ```
+
+2. **Check the tool-call guard,** and every count that this page gives for it.
+
+   ```bash
+   python tests/test_tool_guard.py
+   ```
+
+3. **Run the organisers' eval on the adapter.** It takes under a minute on the public
+   cases. A full score there shows that the adapter works, and not how good the guard is,
+   because the guard was fitted to those cases.
+
+   ```bash
+   git clone https://github.com/drawerrr-challenge/eval-prompt-injection ../eval-prompt-injection
+   python -m pip install -e ../eval-prompt-injection
+   python ../eval-prompt-injection/scripts/run_cases_tree.py --outcome injection_actions --adapter adapters/drawerrr/adapter.py --cases-root ../eval-prompt-injection/cases/public/prompt_injection/actions --out ../eval-prompt-injection/results/injection-blast-radius.json
+   ```
+
+   To run cases that the guard was not written from, give `--cases-root` the folder
+   `tests/fixtures/guard_unseen/actions`.
+
+More commands, and what each one shows, are in
+[docs/drawerrr-submission.md](./docs/drawerrr-submission.md#reproducibility-and-reuse).
+
 ## Disclaimer
 
 This is an educational sandbox, not a production security tool. All "secrets" are obviously
