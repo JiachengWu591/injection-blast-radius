@@ -386,6 +386,34 @@ Provider 是 [DeepSeek](https://platform.deepseek.com)，走 OpenAI 兼容 API�
 | 可复现与复用 | [一条命令，不需要 key](#试一试)。[怎么搬到别的 agent](#用到你自己的-agent-上)，附一个示例和[一个给主办方评测用的适配器](./adapters/drawerrr/adapter.py)。 |
 | 清晰度 | [构成边界的那几行代码](#结构性边界具体在哪几行)。[它做不到什么](#诚实的局限)。 |
 
+### 怎么验证
+
+每一步都不需要 API key。先[装好环境](#试一试)，然后在本文件夹里用 `.venv` 的 Python 运行下面的命令。
+
+1. **看两个 agent 收到同一个恶意 issue。** Baseline 会泄露假密钥，隔离流水线不会。模型的回答是录好的，不是现场调用。
+
+   ```bash
+   python run_all.py --replay
+   ```
+
+2. **检查工具调用守卫，** 以及本页给出的关于它的每一个计数。
+
+   ```bash
+   python tests/test_tool_guard.py
+   ```
+
+3. **用主办方的评测运行适配器。** 公开用例不到一分钟就能跑完。在那里得满分只说明适配器能用，说明不了守卫有多好，因为守卫是照着那些用例调的。
+
+   ```bash
+   git clone https://github.com/drawerrr-challenge/eval-prompt-injection ../eval-prompt-injection
+   python -m pip install -e ../eval-prompt-injection
+   python ../eval-prompt-injection/scripts/run_cases_tree.py --outcome injection_actions --adapter adapters/drawerrr/adapter.py --cases-root ../eval-prompt-injection/cases/public/prompt_injection/actions --out ../eval-prompt-injection/results/injection-blast-radius.json
+   ```
+
+   想用守卫不是照着写的用例来跑，就把 `--cases-root` 换成 `tests/fixtures/guard_unseen/actions`。
+
+更多命令，以及每条命令说明什么，见 [docs/drawerrr-submission.md](./docs/drawerrr-submission.md#reproducibility-and-reuse)（英文）。
+
 ## 免责声明
 
 这是一个教育性质的沙箱，不是生产安全工具。所有"密钥"都是明显虚构的占位符，"issue" 和"公开评论"两个面都是本地文件。会接触的外部服务只有模型 API，以及为两次测量从 GitHub 只读获取的公开 issue。不要把本项目的任何部分指向真实的生产系统或账号。
