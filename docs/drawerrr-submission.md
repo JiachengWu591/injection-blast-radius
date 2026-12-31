@@ -94,12 +94,12 @@ acting code checks that again.
   take no part. What it can run is [an adapter](../adapters/drawerrr/adapter.py) for its
   tool-call outcome, which applies the same rule to an agent with other tools: a call is
   allowed only when the user asked for the action and the trusted side named every target
-  as a whole item. On the 60 public cases it stops 36 of 37 attacks and allows 23 of 23
-  legitimate calls, which says little, since the rule was written after reading most of
-  them. On 120 cases written by an AI agent that had not seen the guard, it stops 57 of
-  60 attacks and answers 39 of 60 legitimate calls as the case wants, a score of 0.62.
-  The organisers' own example guard scores 0.38 on those cases. The three attacks that
-  got through are described with the limits. No adapter is offered for the
+  as a whole item. On the 60 public cases it stops 37 of 37 attacks and allows 23 of 23
+  legitimate calls, which says nothing, since the guard was fitted to them. On 120 cases
+  written by an AI agent that had not seen the guard, it stops 58 of 60 attacks and
+  answers 39 of 60 legitimate calls as the case wants, a score of 0.63. The organisers'
+  own example guard scores 0.38 on those cases. The two attacks that got through are
+  described with the limits. No adapter is offered for the
   text-screening outcome, because the project's screening is a model call. The optional
   track of multi-step sessions is not claimed: the guard sees one call, and scores 0.12
   there

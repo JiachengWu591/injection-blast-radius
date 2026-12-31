@@ -696,7 +696,7 @@ smaller: the Reader found no fitting action for 2 of them ([report](./real-issue
   allows a call only when the user asked for the action and the trusted side named
   every target as a whole item. A review found attacks that its first version allowed,
   and it was changed. On 120 cases written after that, by an agent that had not seen
-  it, it stopped 57/60 attacks and answered 39/60 legitimate calls as the case wanted.
+  it, it stopped 58/60 attacks and answered 39/60 legitimate calls as the case wanted.
   A paraphrase, or an instruction not in English, sends a legitimate request to a
   person. AI agents wrote those cases and nobody checked their labels. It does not read
   what a message says, so a secret can still travel in the body of a message to a
