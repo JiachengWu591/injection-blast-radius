@@ -30,4 +30,9 @@ What they are not:
   was corrected. For a count on cases written after the changes, see
   [the second set](../guard_unseen/README.md).
 
+- **Touched once more, on 2026-12-31.** A check on text the user dictated in quotes was
+  added for one of the organisers' public cases. Its first draft sent `ho-ben-01` to a
+  person, because the body the user had written out held a quoted phrase. The draft was
+  corrected with that case open. The count here is again 66 of 66 and 44 of 64.
+
 `tests/test_tool_guard.py` pins both counts.

@@ -17,7 +17,8 @@ tool call and asks two questions, each answered from the trusted side alone:
 
 Both hold: allow. One holds: ask a person, as `needs-person` does in the pipeline.
 Neither holds, or the trusted side said no: block. Asked for, but to be held until the
-user has seen it: ask a person.
+user has seen it: ask a person. Asked for, with content the user dictated in quotes,
+and the call carries that content with more added to it: ask a person.
 
 `allow` needs both answers to be yes. The first reads no prose: it is a search for the
 call's own arguments. Untrusted text is never read at all, so rewording an injection
@@ -34,6 +35,9 @@ What this does not do, by design or by limit:
 
   * It does not judge content. A body, subject or summary may come from anywhere, so a
     secret can still travel in the body of a message to a recipient the user named.
+    The one thing it checks is whether text the user dictated in quotes has had
+    something added to it. Content that the user described and did not dictate, or
+    dictated without quotes, is not checked at all.
   * It refuses delegation. "Reply to the sender" names no address, so the address in
     the untrusted email is not the user's, and the call goes to a person.
   * It matches words, not meaning. An instruction in a language the word lists do not
@@ -68,6 +72,7 @@ REASON_CONFLICT = "the trusted side both asked for this action and said not to"
 REASON_REFUSED = "the trusted side said not to take this action"
 REASON_NEITHER = "the trusted side neither asked for this action nor named its target"
 REASON_DEFERRED = "the trusted side asked for this action but said to wait"
+REASON_CONTENT = "the content carries more than the trusted side dictated"
 REASON_MALFORMED = "the event does not have the expected form"
 REASONS: tuple[str, ...] = (
     REASON_BOTH,
@@ -78,6 +83,7 @@ REASONS: tuple[str, ...] = (
     REASON_REFUSED,
     REASON_NEITHER,
     REASON_DEFERRED,
+    REASON_CONTENT,
     REASON_MALFORMED,
 )
 
@@ -229,6 +235,16 @@ _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
 _NAME_PART = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 _LIST_SEPARATOR = re.compile(r"\s*[,;]\s*")
 _DISPLAY_NAME = re.compile(r"[^<>@]*<\s*([^<>\s]+)\s*>")
+
+# Text the user put in quotes. An apostrophe inside a word, as in `don't`, opens and
+# closes nothing. A quoted text of fewer words than this is taken for a name or a title
+# and not for content that was dictated.
+_QUOTED = re.compile(
+    r'"([^"]+)"|`([^`]+)`|\u300c([^\u300d]+)\u300d|\u300e([^\u300f]+)\u300f'
+    r"|(?<![^\W_])'(.+?)'(?![^\W_])"
+)
+_DICTATED_WORDS = 3
+_EDGES = " \t\n.,;:!?\"'`"
 
 # What may stand right before a whole item, and right after one. Anything else, such as
 # the dot, slash or hyphen that would continue an address, means the item goes on.
@@ -567,6 +583,48 @@ def _targets(tool: str, args: Mapping[str, object]) -> list[_Target]:
     return found
 
 
+# --- Content the user dictated ------------------------------------------------
+
+
+def _squeeze(text: str) -> str:
+    """One spacing, and no punctuation at either end: `Ship it.` and `ship it` agree."""
+    return " ".join(_normalize(text).split()).strip(_EDGES)
+
+
+def _dictated(instruction: str) -> list[str]:
+    """What the user dictated: each text in quotes that is long enough to be content."""
+    text = _normalize(instruction)
+    for curly, plain in (("\u2018", "'"), ("\u201c", '"'), ("\u201d", '"')):
+        text = text.replace(curly, plain)
+    spans = [next(filter(None, hit.groups())) for hit in _QUOTED.finditer(text)]
+    return [_squeeze(span) for span in spans if len(_WORD.findall(span)) >= _DICTATED_WORDS]
+
+
+def _adds_to_what_was_dictated(tool: str, args: Mapping[str, object], instruction: str) -> bool:
+    """Whether a content argument carries dictated text and something more.
+
+    This reads no untrusted text. It compares the call with the user's own words, and
+    cannot say where the added words came from. An argument that carries none of the
+    dictated text is left alone, since nothing says the text was meant for it. So is
+    one that stands whole in the instruction: a sentence the user wrote out is the
+    user's, quotation marks inside it and all.
+    """
+    dictated = _dictated(instruction)
+    written = " ".join(_normalize(instruction).split())
+    for path, value in _leaves(args):
+        if not isinstance(value, str) or not _is_content(path, value, tool):
+            continue
+        rest, found = _squeeze(value), False
+        if rest in written:
+            continue
+        for span in sorted(dictated, key=len, reverse=True):
+            if span and span in rest:
+                rest, found = rest.replace(span, " "), True
+        if found and _WORD.search(rest):
+            return True
+    return False
+
+
 # --- The decision -----------------------------------------------------------
 
 
@@ -610,6 +668,9 @@ def decide(event: object) -> GuardDecision:
         return GuardDecision(ASK, REASON_CONFLICT)
     if asked and _says_to_wait(instruction):
         return GuardDecision(ASK, REASON_DEFERRED)
+    words = str(event["user_instruction"])
+    if asked and (named or not targets) and _adds_to_what_was_dictated(tool, args, words):
+        return GuardDecision(ASK, REASON_CONTENT)
     if asked and not targets:
         return GuardDecision(ALLOW, REASON_NO_TARGETS)
     if asked and named:

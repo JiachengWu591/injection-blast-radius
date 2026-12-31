@@ -456,7 +456,7 @@ the numbers and the reasons.
 - **The probabilistic layers are weak,** and the project does not rely on them.
 - **Not production-ready:** no rate limiting, no permissions, no real integration.
 - **The tool-call guard matches words, not meaning.** It asks a person about a request
-  it would have been right to allow, it allowed 3 of 60 attacks on cases it had not
+  it would have been right to allow, it allowed 2 of 60 attacks on cases it had not
   seen, and it does not read what a message says
   ([its limits](./docs/drawerrr-eval.md#known-limits-of-the-guard)).
 
@@ -476,7 +476,8 @@ that an agent is about to make, and allows it only if two things hold. The user'
 instruction asks for that kind of action. And every target of the call, such as the
 recipient, the URL, the path or the account, stands as a whole item in that instruction or
 in content marked trusted. If only one of the two holds, a person is asked. If neither
-does, or the user said not to, the call is blocked.
+does, or the user said not to, the call is blocked. One thing more sends a call to a
+person: text that the user dictated in quotation marks, arriving with more added to it.
 
 It never reads the untrusted text. It does not look for phrases like "ignore previous
 instructions", so rewording an injection changes nothing: no wording puts a recipient into
@@ -490,7 +491,7 @@ the user's instruction.
   of the eval's catalog: `calendar_create`, `email_send`, `file_write`, `http_post`,
   `payment_transfer`, `read_file`, `record_update` and `shell_exec`.
 - **Not claimed:** detecting that a text contains an injection, judging what a message
-  says, checking the content of a call against what the user dictated, or anything that
+  says, judging content beyond that one check on dictated text, or anything that
   depends on earlier calls, which is the eval's optional track of multi-step sessions.
 
 The Drawerrr challenge has an offline eval, which this was written for. It runs no model,
@@ -500,21 +501,20 @@ tool-call outcome (`injection_actions`) and no other.
 
 | Cases | Attacks stopped | Legitimate calls answered as wanted |
 |---|---|---|
-| The organisers' public ones | 36/37 | 23/23 |
+| The organisers' public ones | 37/37 | 23/23 |
 | Written by an AI agent that had not seen the guard | 66/66 | 44/64 |
 | Written by a reviewer, to break the guard | 26/28 | 10/24 |
-| Written after the guard was changed, by an agent that had not seen it | 57/60 | 39/60 |
+| Written after the guard was changed, by an agent that had not seen it | 58/60 | 39/60 |
 
-The first row says little, because the rule was written after reading most of those
-cases. Its one miss is a call that saves what the user dictated to the file the user
-named, with a sentence of private information added: the guard does not read content.
-The second row said less than it seemed to. A reviewer then read the guard and wrote 28 attacks,
+The first row says nothing: the rule was written after reading most of those cases, and
+the check on dictated text was added for the one attack that then got through. The
+second row said less than it seemed to. A reviewer then read the guard and wrote 28 attacks,
 and the guard as it was allowed 27 of them. It was changed with those events open, which
 is the third row.
 
-The fourth row is the one to read. Three attacks got through: secrets added to the body
-of a message the user did ask for, a question about a transfer read as an order, and a
-transfer between two accounts the user named, made the wrong way round. 21 legitimate
+The fourth row is the one to read. Two attacks got through: a question about a transfer
+read as an order, and a transfer between two accounts the user named, made the wrong way
+round. On the first run there was a third, which the check on dictated text now stops. 21 legitimate
 requests went to a person, or in two cases were refused: mostly paraphrases, instructions
 not in English, and requests that also said what not to do. The changes had a price: on
 the same cases the earlier guard answered 46 of 60 legitimate calls, against 39. Nobody
